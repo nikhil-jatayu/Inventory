@@ -4,24 +4,18 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  BadgeAlert,
   Boxes,
-  CalendarDays,
-  ClipboardList,
+  ChevronDown,
   LayoutDashboard,
   LogOut,
   Menu,
-  Package,
-  PackageCheck,
-  MapPin,
   ReceiptText,
-  Scale,
   ShieldCheck,
   ShoppingCart,
   Truck,
-  Users,
   Warehouse,
   X,
+  type LucideIcon,
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -31,113 +25,102 @@ import { useAuth } from "@/lib/auth";
 import { ROLE_LABELS, roleTone } from "@/lib/types";
 import { cn, initials } from "@/lib/utils";
 
-const NAV = [
+type NavChild = {
+  href: string;
+  label: string;
+};
+
+type NavGroup = {
+  key: string;
+  label: string;
+  icon: LucideIcon;
+  children: NavChild[];
+  adminOnly?: boolean;
+};
+
+const NAV_GROUPS: NavGroup[] = [
   {
-    href: "/dashboard",
+    key: "dashboard",
     label: "Dashboard",
-    description: "KPIs, Gantt & charts",
     icon: LayoutDashboard,
+    children: [
+      { href: "/sales", label: "Sale" },
+      { href: "/planning", label: "Dispatch Schedule (DS)" },
+      { href: "/dashboard", label: "Sale vs DS" },
+      { href: "/stock-vs-schedule", label: "Stock vs DS" },
+      { href: "/reports", label: "Reports" },
+    ],
   },
   {
-    href: "/stock",
-    label: "Stock",
-    description: "Availability & ledger",
-    icon: Boxes,
-  },
-  {
-    href: "/items",
-    label: "Item Master",
-    description: "Items & stock levels",
-    icon: Package,
-  },
-  {
-    href: "/purchase-orders",
-    label: "Purchase Orders",
-    description: "PO bookkeeping references",
-    icon: ClipboardList,
-  },
-  {
-    href: "/purchases",
-    label: "Purchases",
-    description: "Received stock entries",
-    icon: ShoppingCart,
-  },
-  {
-    href: "/purchase-planning",
-    label: "Purchase Planning",
-    description: "Planned replenishment",
-    icon: CalendarDays,
-  },
-  {
-    href: "/purchase-rejections",
-    label: "Purchase Rejections",
-    description: "Purchase plan cancellations",
-    icon: PackageCheck,
-  },
-  {
-    href: "/planning",
-    label: "Dispatch Planning",
-    description: "Gantt dispatch timeline",
-    icon: CalendarDays,
-  },
-  {
-    href: "/stock-vs-schedule",
-    label: "Stock vs Schedule",
-    description: "Shortfall & replenishment",
-    icon: Scale,
-  },
-  {
-    href: "/dispatches",
-    label: "Actual Dispatch",
-    description: "Dispatches against plans",
+    key: "dispatch",
+    label: "Dispatch",
     icon: Truck,
+    children: [
+      { href: "/dispatch-schedule", label: "Create Dispatch Schedule +" },
+    ],
   },
   {
-    href: "/sales",
-    label: "Sales",
-    description: "Generated dispatch invoices",
+    key: "sale",
+    label: "Sale",
     icon: ReceiptText,
+    children: [
+      { href: "/dispatches", label: "Add Sale +" },
+      { href: "/rejections", label: "Add Rejection +" },
+      { href: "/purchase-orders", label: "Add PO +" },
+    ],
   },
   {
-    href: "/units",
-    label: "Units / Locations",
-    description: "Manage dispatch destinations",
-    icon: MapPin,
+    key: "purchase",
+    label: "Purchase",
+    icon: ShoppingCart,
+    children: [
+      { href: "/purchases", label: "Add Purchase +" },
+      { href: "/purchase-planning", label: "Add Purchase Planning +" },
+      { href: "/purchase-rejections", label: "Add Purchase Rejections +" },
+    ],
   },
   {
-    href: "/rejections",
-    label: "Unit Rejections",
-    description: "Post-dispatch rejections",
-    icon: BadgeAlert,
+    key: "stock",
+    label: "Stock",
+    icon: Boxes,
+    children: [
+      { href: "/stock", label: "Add Stock +" },
+      { href: "/items", label: "Add Item +" },
+    ],
   },
   {
-    href: "/reports",
-    label: "Reports",
-    description: "Preview & export reports",
-    icon: ClipboardList,
-  },
-  {
-    href: "/users",
-    label: "Users",
-    description: "Accounts & roles",
-    icon: Users,
+    key: "admin",
+    label: "Admin",
+    icon: ShieldCheck,
     adminOnly: true,
+    children: [
+      { href: "/units", label: "Add Location" },
+      { href: "/users", label: "Add User" },
+    ],
   },
-] as const;
+];
+
+function isActive(pathname: string, href: string): boolean {
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { user, logout } = useAuth();
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [logoutConfirm, setLogoutConfirm] = useState(false);
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
 
   if (!user) return null;
 
-  const links = NAV.filter(
-    (item) => !("adminOnly" in item) || user.role === "ADMIN",
+  const groups = NAV_GROUPS.filter(
+    (group) => !group.adminOnly || user.role === "ADMIN",
   );
-  const current = links.find(
-    (item) => pathname === item.href || pathname.startsWith(`${item.href}/`),
+  const currentGroup = groups.find((group) =>
+    group.children.some((child) => isActive(pathname, child.href)),
+  );
+  const current = currentGroup?.children.find((child) =>
+    isActive(pathname, child.href),
   );
 
   return (
@@ -182,42 +165,70 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4">
           <p className="px-2 pb-2 text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
-            Workspace
+            Main menu
           </p>
-          {links.map(({ href, label, description, icon: Icon }) => {
-            const active = pathname === href || pathname.startsWith(`${href}/`);
+          {groups.map((group) => {
+            const Icon = group.icon;
+            const groupActive = group.children.some((child) =>
+              isActive(pathname, child.href),
+            );
+            const open = openGroups[group.key] ?? groupActive;
             return (
-              <Link
-                key={href}
-                href={href}
-                onClick={() => setMobileOpen(false)}
-                className={cn(
-                  "group flex items-start gap-3 rounded-lg px-2.5 py-2 transition-colors",
-                  active
-                    ? "bg-indigo-50 text-indigo-700"
-                    : "text-slate-600 hover:bg-slate-50 hover:text-slate-900",
-                )}
-              >
-                <Icon
+              <div key={group.key}>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setOpenGroups((state) => ({ ...state, [group.key]: !open }))
+                  }
+                  aria-expanded={open}
+                  aria-controls={`nav-group-${group.key}`}
                   className={cn(
-                    "mt-0.5 h-4.5 w-4.5 shrink-0",
-                    active
-                      ? "text-indigo-600"
-                      : "text-slate-400 group-hover:text-slate-600",
+                    "flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors",
+                    groupActive
+                      ? "text-indigo-700"
+                      : "text-slate-700 hover:bg-slate-50 hover:text-slate-900",
                   )}
-                />
-                <span className="min-w-0">
-                  <span className="block text-sm font-medium">{label}</span>
-                  <span
+                >
+                  <Icon
                     className={cn(
-                      "block text-xs",
-                      active ? "text-indigo-500" : "text-slate-400",
+                      "h-4.5 w-4.5 shrink-0",
+                      groupActive ? "text-indigo-600" : "text-slate-400",
                     )}
+                  />
+                  <span className="flex-1 text-left">{group.label}</span>
+                  <ChevronDown
+                    className={cn(
+                      "h-4 w-4 shrink-0 text-slate-400 transition-transform",
+                      open && "rotate-180",
+                    )}
+                  />
+                </button>
+                {open && (
+                  <div
+                    id={`nav-group-${group.key}`}
+                    className="mt-0.5 ml-[1.4rem] space-y-0.5 border-l border-slate-200 pl-2"
                   >
-                    {description}
-                  </span>
-                </span>
-              </Link>
+                    {group.children.map((child) => {
+                      const active = isActive(pathname, child.href);
+                      return (
+                        <Link
+                          key={child.href}
+                          href={child.href}
+                          onClick={() => setMobileOpen(false)}
+                          className={cn(
+                            "block rounded-lg px-3 py-1.5 text-sm transition-colors",
+                            active
+                              ? "bg-indigo-50 font-medium text-indigo-700"
+                              : "text-slate-600 hover:bg-slate-50 hover:text-slate-900",
+                          )}
+                        >
+                          {child.label}
+                        </Link>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             );
           })}
         </nav>
@@ -262,10 +273,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
             <div className="min-w-0 flex-1">
               <p className="text-[11px] font-medium tracking-wider text-slate-400 uppercase">
-                {current?.label ?? "Workspace"}
+                {currentGroup?.label ?? "Workspace"}
               </p>
               <p className="truncate text-sm font-medium text-slate-700">
-                {current?.description ?? "Inventory management"}
+                {current?.label ?? "Inventory management"}
               </p>
             </div>
 

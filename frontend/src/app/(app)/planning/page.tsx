@@ -6,16 +6,12 @@ import {
   AlertTriangle,
   CalendarDays,
   Clock,
-  Pencil,
-  Plus,
   Search,
   SlidersHorizontal,
   X,
 } from "lucide-react";
 
 import type { GanttPlan } from "@/components/planning/dispatch-calendar";
-import { BatchPlanModal } from "@/components/planning/batch-plan-modal";
-import { PlanModal } from "@/components/planning/plan-modal";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -25,7 +21,6 @@ import { qs } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useApiQuery, useDebouncedValue } from "@/lib/hooks";
 import {
-  canWrite,
   planStatusTone,
   PRIORITY_COLORS,
   PRIORITY_LABELS,
@@ -64,8 +59,7 @@ const STATUS_OPTIONS: { value: PlanStatus | ""; label: string }[] = [
 ];
 
 export default function PlanningPage() {
-  const { user } = useAuth();
-  const writable = canWrite(user?.role, "planning");
+  useAuth();
 
   const [range, setRange] = useState<{ from: string; to: string } | null>(null);
   const [showWarnings, setShowWarnings] = useState(false);
@@ -73,14 +67,9 @@ export default function PlanningPage() {
   const debouncedSearch = useDebouncedValue(search);
   const [priority, setPriority] = useState<Priority | "">("");
   const [statusFilter, setStatusFilter] = useState<PlanStatus | "">("");
-  const [refresh, setRefresh] = useState(0);
+  const [refresh] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const [selected, setSelected] = useState<DispatchPlan | null>(null);
-  const [modal, setModal] = useState<{
-    open: boolean;
-    plan: DispatchPlan | null;
-    defaultDate?: string;
-  }>({ open: false, plan: null });
 
   const handleRangeChange = useCallback((from: string, to: string) => {
     setRange((current) =>
@@ -116,28 +105,11 @@ export default function PlanningPage() {
     return () => clearTimeout(timer);
   }, [notice]);
 
-  function handleSaved(message: string) {
-    setModal({ open: false, plan: null });
-    setSelected(null);
-    setNotice(message);
-    setRefresh((value) => value + 1);
-  }
-
-  const canEditSelected = writable && selected && selected.status !== "DONE";
-
   return (
     <div className="space-y-5">
       <PageHeader
-        title="Dispatch Planning"
-        description="Plan dispatch quantities by item, location and date range. The Gantt view highlights category and fulfilment status."
-        actions={
-          writable && (
-            <Button onClick={() => setModal({ open: true, plan: null })}>
-              <Plus className="h-4 w-4" />
-              New plan
-            </Button>
-          )
-        }
+        title="Dispatch Schedule (DS)"
+        description="View planned dispatch quantities by item, location and date range. The Gantt view highlights category and fulfilment status."
       />
 
       {notice && (
@@ -235,11 +207,6 @@ export default function PlanningPage() {
               loading={query.loading}
               onSelectPlan={setSelected}
               onRangeChange={handleRangeChange}
-              onSelectDate={
-                writable
-                  ? (date) => setModal({ open: true, plan: null, defaultDate: date })
-                  : undefined
-              }
             />
           </div>
         </section>
@@ -301,17 +268,6 @@ export default function PlanningPage() {
                     </div>
                   ))}
                 </dl>
-                {canEditSelected && (
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    className="w-full"
-                    onClick={() => setModal({ open: true, plan: selected })}
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                    Edit plan
-                  </Button>
-                )}
                 {selected.status === "DONE" && (
                   <p className="text-xs text-slate-500">
                     Completed plans are read-only; their dispatch has been recorded.
@@ -373,22 +329,11 @@ export default function PlanningPage() {
           </section>
 
           <p className="rounded-xl bg-slate-100/70 px-3.5 py-3 text-xs leading-relaxed text-slate-500">
-            Click a date to start a plan, or select a Gantt bar to inspect it. Dispatch plans are independent of PO bookkeeping; actual dispatches fulfil the selected plan.
+            Select a Gantt bar to inspect a dispatch plan. Dispatch plans are
+            independent of PO bookkeeping; actual dispatches fulfil the selected plan.
           </p>
         </aside>
       </div>
-
-      {modal.open && !modal.plan && <BatchPlanModal key={modal.defaultDate??"new"} open kind="dispatch" defaultDate={modal.defaultDate} onClose={()=>setModal({open:false,plan:null})} onSaved={handleSaved}/>}
-      {modal.open && modal.plan && (
-        <PlanModal
-          key={modal.plan?.id ?? modal.defaultDate ?? "new"}
-          open
-          plan={modal.plan}
-          defaultDate={modal.defaultDate}
-          onClose={() => setModal({ open: false, plan: null })}
-          onSaved={handleSaved}
-        />
-      )}
     </div>
   );
 }
