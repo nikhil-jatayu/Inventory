@@ -24,7 +24,6 @@ export function ItemModal({ open, item, families, onClose, onSaved }: ItemModalP
   const [project, setProject] = useState(item?.project ?? "");
   const [family, setFamily] = useState(item?.family ?? "");
   const [modelNo, setModelNo] = useState(item?.model_no ?? "");
-  const [openingInventory, setOpeningInventory] = useState("0");
   const [reorderLevel, setReorderLevel] = useState(item ? String(item.reorder_level) : "0");
   const [criticalLevel, setCriticalLevel] = useState(item ? String(item.critical_level) : "0");
   const [error, setError] = useState<string | null>(null);
@@ -36,13 +35,12 @@ export function ItemModal({ open, item, families, onClose, onSaved }: ItemModalP
 
     const reorder = Number(reorderLevel);
     const critical = Number(criticalLevel);
-    const opening = Number(openingInventory);
     if (!name.trim() || !project.trim() || !family.trim()) {
       setError("Item, project and family are required.");
       return;
     }
-    if (!Number.isFinite(reorder) || !Number.isFinite(critical) || !Number.isFinite(opening) || reorder < 0 || critical < 0 || opening < 0) {
-      setError("Inventory and stock levels must be zero or greater.");
+    if (!Number.isFinite(reorder) || !Number.isFinite(critical) || reorder < 0 || critical < 0) {
+      setError("Stock thresholds must be zero or greater.");
       return;
     }
     if (critical > reorder) {
@@ -59,7 +57,6 @@ export function ItemModal({ open, item, families, onClose, onSaved }: ItemModalP
         model_no: modelNo.trim() || null,
         reorder_level: reorder,
         critical_level: critical,
-        ...(!item ? { opening_inventory: opening } : {}),
       };
       if (item) {
         await api(`/items/${item.id}`, { method: "PATCH", body: payload });
@@ -136,18 +133,6 @@ export function ItemModal({ open, item, families, onClose, onSaved }: ItemModalP
             placeholder="Optional model number"
           />
         </Field>
-        {!item && (
-          <Field label="Inventory / opening stock" htmlFor="item-opening-inventory" hint="Posted to the stock ledger as opening inventory.">
-            <Input
-              id="item-opening-inventory"
-              type="number"
-              min="0"
-              step="0.01"
-              value={openingInventory}
-              onChange={(event) => setOpeningInventory(event.target.value)}
-            />
-          </Field>
-        )}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field
             label="Reorder level"

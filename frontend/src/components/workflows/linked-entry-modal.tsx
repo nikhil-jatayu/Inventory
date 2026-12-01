@@ -13,9 +13,9 @@ import { useApiQuery } from "@/lib/hooks";
 import type { Unit } from "@/lib/types";
 import { formatDate, formatQuantity, todayISO } from "@/lib/utils";
 
-import { regularItems, regularItemLabel, matchesRegularItem, type RegularItem } from "@/lib/regular-items";
+import { useActiveItems, itemLabel, type ActiveItem } from "@/lib/active-items";
 
-const defaults = () => regularItems.map((regular, index) => ({ key: index + 1, reference: "", quantity: "", regular }));
+
 
 type Mode = "receipt" | "purchase-rejection" | "unit-rejection";
 type Option = {
@@ -29,7 +29,7 @@ type Option = {
   dispatch_date?: string;
   invoice_number?: string;
 };
-type Draft = { key: number; reference: string; quantity: string; regular?: RegularItem };
+type Draft = { key: number; reference: string; quantity: string; item?: ActiveItem };
 
 const TITLES = {
   receipt: "Add Purchase",
@@ -62,10 +62,15 @@ export function LinkedEntryForm({
   const isReceipt = mode === "receipt";
   const [unit, setUnit] = useState("");
   const [rgp, setRgp] = useState("");
-  const [rows, setRows] = useState<Draft[]>(() => mode !== "purchase-rejection" ? defaults() : [
-    { key: 1, reference: initialPlanId ? String(initialPlanId) : "", quantity: "" },
-  ]);
-  const [nextKey, setNextKey] = useState(mode === "purchase-rejection" ? 2 : regularItems.length + 1);
+  const items = useActiveItems(mode !== "purchase-rejection");
+  const defaultRows: Draft[] = mode === "purchase-rejection"
+    ? [{ key: 0, reference: initialPlanId ? String(initialPlanId) : "", quantity: "" }]
+    : (items.data ?? []).map(item => ({ key: -item.id, item, reference: "", quantity: "" }));
+  const [draft, setDraft] = useState<Draft[] | null>(null);
+  const rows = draft ?? defaultRows;
+  const setRows = (updateRows: (rows: Draft[]) => Draft[]) =>
+    setDraft(previous => updateRows(previous ?? defaultRows));
+  const [nextKey, setNextKey] = useState(1);
   const [search, setSearch] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -77,7 +82,9 @@ export function LinkedEntryForm({
         : null
       : "/purchase-plans",
   );
-  const options = (query.data ?? []).filter((option) => option.outstanding_quantity > 0);
+  const activeIds = new Set(items.data?.map(item => item.id));
+  const options = (query.data ?? []).filter(option => option.outstanding_quantity > 0
+    && (mode === "purchase-rejection" || activeIds.has(option.item_id)));
   const byId = new Map(options.map((option) => [String(option.id), option]));
   const optionLabel = (option: Option) =>
     `${option.item_name} · ${option.project} | ${
@@ -99,6 +106,7 @@ export function LinkedEntryForm({
     if (!isReceipt && !/^[A-Z0-9/-]{1,80}$/i.test(rgp.trim()))
       return setError("Enter an RGP number using letters, digits, hyphens or slashes.");
     const entered = rows.filter(row => row.quantity.trim());
+    if (entered.length > 100) return setError("Enter at most 100 items per submission.");
     if (!entered.length) return setError("Enter a quantity for at least one item.");
     if (entered.some((row) => !byId.has(row.reference)))
       return setError("Select an eligible reference for every item.");
@@ -157,10 +165,12 @@ export function LinkedEntryForm({
     }
   }
 
-  const blocked = query.loading || options.length === 0;
+  const blocked = items.loading || Boolean(items.error) || query.loading || options.length === 0;
 
   return (
     <form id="linked-entry" onSubmit={submit} className="space-y-4">
+      {items.error && <Alert tone="error">{items.error}</Alert>}
+      {items.loading && <p role="status">Loading items…</p>}
       {(error || query.error || units.error) && (
         <Alert tone="error">{error || query.error || units.error}</Alert>
       )}
@@ -187,8 +197,8 @@ export function LinkedEntryForm({
           <UnitPicker units={units.data ?? []} value={unit} disabled={saving} onChange={value => {
             if (value === unit) return;
             setUnit(value);
-            setRows(defaults());
-            setNextKey(regularItems.length + 1);
+            setDraft(null);
+            setNextKey(1);
           }} />
         )}
       </div>
@@ -247,9 +257,9 @@ export function LinkedEntryForm({
                         })
                       }
                     >
-                      <option value="">{row.regular ? regularItemLabel(row.regular) : "Select item and reference"}</option>
+                      <option value="">{row.item ? itemLabel(row.item) : "Select item and reference"}</option>
                       {options
-                        .filter(option => !row.regular || matchesRegularItem({ name: option.item_name, project: option.project }, row.regular))
+                        .filter(option => !row.item || option.item_id === row.item.id)
                         .filter(
                           (option) =>
                             String(option.id) === row.reference ||
@@ -316,7 +326,7 @@ export function LinkedEntryForm({
         <Button
           variant="secondary"
           type="button"
-          disabled={saving || rows.length >= 100}
+          disabled={saving || items.loading || Boolean(items.error)}
           onClick={() => {
             setRows((old) => [
               ...old,

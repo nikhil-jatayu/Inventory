@@ -1,5 +1,4 @@
 "use client";
-import { ReportChart, PrintReport } from "@/components/workflows/report-chart";
 
 import { useEffect, useState } from "react";
 import { Pencil, Plus, RotateCcw, Search, SlidersHorizontal } from "lucide-react";
@@ -22,7 +21,7 @@ import { api, qs } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useApiQuery, useDebouncedValue } from "@/lib/hooks";
 import { canWrite, type Item, type Page } from "@/lib/types";
-import { formatDate, formatQuantity } from "@/lib/utils";
+import { formatDate } from "@/lib/utils";
 
 const PAGE_SIZE = 20;
 
@@ -114,13 +113,13 @@ export default function ItemsPage() {
     }
   }
 
-  const columnCount = writable ? 10 : 9;
+  const columnCount = writable ? 7 : 6;
 
   return (
     <div className="space-y-5">
       <PageHeader
         title="Item Master"
-        description="Maintain item descriptions, projects, families, model numbers and stock thresholds."
+        description="Manage the items your organisation deals with."
         actions={
           writable && (
             <Button onClick={openCreate}>
@@ -209,7 +208,6 @@ export default function ItemsPage() {
         </div>
       </section>
 
-      <ReportChart title="Items by family Â· current page" rows={(data?.items ?? []).map(item => ({ label: item.family, value: 1 }))} />
       <TableShell
         footer={
           data && data.total > 0 ? (
@@ -231,21 +229,6 @@ export default function ItemsPage() {
               <th scope="col" className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase">Project</th>
               <SortHeader label="Family" column="family" sort={sort} order={order} onSort={handleSort} />
               <th scope="col" className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase">Model No.</th>
-              <th scope="col" className="px-4 py-3 text-right text-xs font-semibold tracking-wide text-slate-500 uppercase">Inventory</th>
-              <SortHeader
-                label="Reorder"
-                column="reorder_level"
-                sort={sort}
-                order={order}
-                onSort={handleSort}
-              />
-              <SortHeader
-                label="Critical"
-                column="critical_level"
-                sort={sort}
-                order={order}
-                onSort={handleSort}
-              />
               <th scope="col" className="px-4 py-3 text-left text-xs font-semibold tracking-wide text-slate-500 uppercase">
                 Status
               </th>
@@ -270,16 +253,7 @@ export default function ItemsPage() {
                   </td>
                   <td className="px-4 py-3 text-slate-600">{item.project}</td>
                   <td className="px-4 py-3 text-slate-600">{item.family}</td>
-                  <td className="px-4 py-3 text-slate-600">{item.model_no || "â€”"}</td>
-                  <td className="px-4 py-3 text-right tabular-nums text-slate-600">
-                    {formatQuantity(item.current_inventory)}
-                  </td>
-                  <td className="px-4 py-3 tabular-nums text-slate-600">
-                    {formatQuantity(item.reorder_level)}
-                  </td>
-                  <td className="px-4 py-3 tabular-nums text-slate-600">
-                    {formatQuantity(item.critical_level)}
-                  </td>
+                  <td className="px-4 py-3 text-slate-600">{item.model_no?.trim() || "\u2014"}</td>
                   <td className="px-4 py-3">
                     <Badge tone={item.is_active ? "emerald" : "slate"}>
                       {item.is_active ? "Active" : "Inactive"}
@@ -307,7 +281,6 @@ export default function ItemsPage() {
           </tbody>
         </table>
       </TableShell>
-      <PrintReport />
 
       <ItemModal
         key={`${modalOpen}-${editing?.id ?? "new"}`}

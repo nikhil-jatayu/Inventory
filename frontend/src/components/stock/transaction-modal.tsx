@@ -9,9 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
 import { api } from "@/lib/api";
-import { useApiQuery } from "@/lib/hooks";
-import { regularItems, regularItemLabel, matchesRegularItem, type RegularItem } from "@/lib/regular-items";
-import type { Item, Page, StockTxnType } from "@/lib/types";
+import { useActiveItems, itemLabel, type ActiveItem } from "@/lib/active-items";
+import type { StockTxnType } from "@/lib/types";
 import { todayISO } from "@/lib/utils";
 
 interface TransactionModalProps {
@@ -29,14 +28,14 @@ export function TransactionModal({
   onClose,
   onSaved,
 }: TransactionModalProps) {
-  const items = useApiQuery<Page<Item>>(open && !fixedItem ? "/items?is_active=true&page_size=100" : null);
-  const [rows, setRows] = useState<{ key: number; regular?: RegularItem; item?: ItemOption | null; quantity: string }[]>(
-    () => regularItems.map((regular, key) => ({ key, regular, quantity: "" })),
-  );
-  const [nextKey, setNextKey] = useState(regularItems.length);
-  const itemFor = (row: (typeof rows)[number]) => row.regular
-    ? items.data?.items.find(item => matchesRegularItem(item, row.regular!))
-    : row.item;
+  const items = useActiveItems(open && !fixedItem);
+  type Row = { key: number; item?: ItemOption | null; defaultItem?: ActiveItem; quantity: string };
+  const defaults: Row[] = (items.data ?? []).map(item => ({ key: -item.id, defaultItem: item, quantity: "" }));
+  const [draft, setDraft] = useState<Row[] | null>(null);
+  const rows = draft ?? defaults;
+  const setRows = (updateRows: (rows: Row[]) => Row[]) =>
+    setDraft(previous => updateRows(previous ?? defaults));
+  const [nextKey, setNextKey] = useState(1);
   const [type, setType] = useState<"OPENING" | "RECEIPT" | "ADJUSTMENT">(defaultType);
   const [quantity, setQuantity] = useState("");
   const [date, setDate] = useState(todayISO());
@@ -53,7 +52,11 @@ export function TransactionModal({
 
     const entered = fixedItem
       ? [{ item: fixedItem, quantity }]
-      : rows.filter(row => row.quantity.trim()).map(row => ({ item: itemFor(row), quantity: row.quantity }));
+      : rows.filter(row => row.quantity.trim()).map(row => ({ item: row.defaultItem ?? row.item, quantity: row.quantity }));
+    if (entered.length > 100) {
+      setError("Enter at most 100 items per submission.");
+      return;
+    }
     if (!entered.length || entered.some(row => !row.item)) {
       setError("Select an item and enter a quantity for at least one row.");
       return;
@@ -96,7 +99,7 @@ export function TransactionModal({
           <Button type="button" variant="secondary" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
-          <Button type="submit" form="stock-form" loading={saving}>
+          <Button type="submit" form="stock-form" loading={saving} disabled={items.loading || Boolean(items.error)}>
             Save entry
           </Button>
         </div>
@@ -114,22 +117,23 @@ export function TransactionModal({
           </Field>
         ) : (
           <div className="space-y-2">
+            {items.loading && <p role="status">Loading items…</p>}
             {items.error && <Alert tone="error">{items.error}</Alert>}
             {rows.map((row, index) => (
               <div key={row.key} className="grid grid-cols-[minmax(0,1fr)_6rem_auto] items-center gap-2">
-                {row.regular ? <span className="text-sm">{regularItemLabel(row.regular)}</span> : (
+                {row.defaultItem ? <span className="text-sm">{itemLabel(row.defaultItem)}</span> : (
                   <ItemPicker value={row.item ?? null} onChange={item => setRows(old =>
                     old.map(current => current.key === row.key ? { ...current, item } : current))} />
                 )}
                 <Input type="number" step="0.01" aria-label={`Quantity ${index + 1}`}
-                  disabled={saving || Boolean(row.regular && !itemFor(row))} value={row.quantity}
+                  disabled={saving} value={row.quantity}
                   onChange={event => setRows(old => old.map(current => current.key === row.key
                     ? { ...current, quantity: event.target.value } : current))} />
                 <Button type="button" variant="ghost" disabled={saving}
                   onClick={() => setRows(old => old.filter(current => current.key !== row.key))}>Remove</Button>
               </div>
             ))}
-            <Button type="button" variant="secondary" disabled={saving || rows.length >= 100}
+            <Button type="button" variant="secondary" disabled={saving || items.loading || Boolean(items.error)}
               onClick={() => {
                 setRows(old => [...old, { key: nextKey, quantity: "" }]);
                 setNextKey(key => key + 1);

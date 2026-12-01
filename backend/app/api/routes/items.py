@@ -1,6 +1,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_roles
@@ -8,7 +9,7 @@ from app.core.database import get_db
 from app.services.delete_record import delete_record
 from app.models import Item, Role, User
 from app.schemas.common import Message, Page
-from app.schemas.items import ItemCreate, ItemFamilyList, ItemOut, ItemUpdate
+from app.schemas.items import ActiveItem, ItemCreate, ItemFamilyList, ItemOut, ItemUpdate
 from app.services import items as item_service
 
 router = APIRouter(prefix="/items", tags=["items"])
@@ -39,6 +40,19 @@ def list_items(
     )
 
 
+@router.get("/active", response_model=list[ActiveItem])
+def list_active_items(
+    _: Annotated[User, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> list[ActiveItem]:
+    rows = db.execute(
+        select(Item.id, Item.name, Item.project, Item.family)
+        .where(Item.is_active.is_(True))
+        .order_by(Item.name, Item.project, Item.id)
+    )
+    return [ActiveItem(id=row.id, name=row.name, project=row.project, family=row.family) for row in rows]
+
+
 @router.get("/families", response_model=ItemFamilyList)
 def list_families(
     _: Annotated[User, Depends(get_current_user)],
@@ -49,8 +63,6 @@ def list_families(
 
 @router.get("/projects", response_model=list[str])
 def list_projects(_: Annotated[User, Depends(get_current_user)], db: Annotated[Session, Depends(get_db)]) -> list[str]:
-    from sqlalchemy import select
-    from app.models import Item
     return list(db.scalars(select(Item.project).distinct().order_by(Item.project)).all())
 
 

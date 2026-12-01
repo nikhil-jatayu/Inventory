@@ -6,6 +6,13 @@ from pydantic import Field, field_validator, model_validator
 from app.schemas.common import APIModel, Quantity
 
 
+class ActiveItem(APIModel):
+    id: int
+    name: str
+    project: str
+    family: str
+
+
 class ItemCreate(APIModel):
     name: str = Field(min_length=1, max_length=160)
     project: str = Field(min_length=1, max_length=160)
