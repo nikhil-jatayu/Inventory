@@ -1,4 +1,5 @@
 "use client";
+import { ReportChart, PrintReport } from "@/components/workflows/report-chart";
 
 import { useEffect, useState } from "react";
 import { Pencil, Plus, RotateCcw, Search, SlidersHorizontal } from "lucide-react";
@@ -6,6 +7,7 @@ import { Pencil, Plus, RotateCcw, Search, SlidersHorizontal } from "lucide-react
 import { ItemModal } from "@/components/items/item-modal";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { DeleteButton } from "@/components/ui/delete-button";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/field";
 import {
@@ -87,17 +89,17 @@ export default function ItemsPage() {
     setModalOpen(true);
   }
 
-  async function handleDeactivate(item: Item) {
-    if (!window.confirm(`Deactivate ${item.name}? History is kept and it can be reactivated later.`)) {
+  async function handleDelete(item: Item) {
+    if (!window.confirm(`Permanently delete ${item.name} · ${item.project}?`)) {
       return;
     }
     setError(null);
     try {
       await api(`/items/${item.id}`, { method: "DELETE" });
-      setNotice(`${item.name} deactivated.`);
+      setNotice(`${item.name} deleted.`);
       setRefresh((value) => value + 1);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to deactivate the item.");
+      setError(err instanceof Error ? err.message : "Unable to delete the item.");
     }
   }
 
@@ -123,7 +125,7 @@ export default function ItemsPage() {
           writable && (
             <Button onClick={openCreate}>
               <Plus className="h-4 w-4" />
-              New item
+              Add Item
             </Button>
           )
         }
@@ -207,6 +209,7 @@ export default function ItemsPage() {
         </div>
       </section>
 
+      <ReportChart title="Items by family Â· current page" rows={(data?.items ?? []).map(item => ({ label: item.family, value: 1 }))} />
       <TableShell
         footer={
           data && data.total > 0 ? (
@@ -267,7 +270,7 @@ export default function ItemsPage() {
                   </td>
                   <td className="px-4 py-3 text-slate-600">{item.project}</td>
                   <td className="px-4 py-3 text-slate-600">{item.family}</td>
-                  <td className="px-4 py-3 text-slate-600">{item.model_no || "—"}</td>
+                  <td className="px-4 py-3 text-slate-600">{item.model_no || "â€”"}</td>
                   <td className="px-4 py-3 text-right tabular-nums text-slate-600">
                     {formatQuantity(item.current_inventory)}
                   </td>
@@ -289,21 +292,12 @@ export default function ItemsPage() {
                           <Pencil className="h-3.5 w-3.5" />
                           Edit
                         </Button>
-                        {item.is_active ? (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
-                            onClick={() => handleDeactivate(item)}
-                          >
-                            Deactivate
-                          </Button>
-                        ) : (
+                        {!item.is_active && (
                           <Button variant="ghost" size="sm" onClick={() => handleReactivate(item)}>
-                            <RotateCcw className="h-3.5 w-3.5" />
-                            Reactivate
+                            <RotateCcw className="h-3.5 w-3.5" /> Reactivate
                           </Button>
                         )}
+                        <DeleteButton label={`Delete ${item.name} · ${item.project}`} onClick={() => handleDelete(item)} />
                       </div>
                     </td>
                   )}
@@ -313,6 +307,7 @@ export default function ItemsPage() {
           </tbody>
         </table>
       </TableShell>
+      <PrintReport />
 
       <ItemModal
         key={`${modalOpen}-${editing?.id ?? "new"}`}

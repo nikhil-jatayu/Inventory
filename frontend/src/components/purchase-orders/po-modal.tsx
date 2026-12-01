@@ -126,7 +126,7 @@ export function PurchaseOrderModal({ open, po, onClose, onSaved }: PurchaseOrder
     <Modal
       open={open}
       onClose={onClose}
-      title={po ? `Edit ${po.po_number}` : "New purchase order"}
+      title={po ? `Edit ${po.po_number}` : "Add PO"}
       description={
         po
           ? "Update the header or line quantities. Quantities with planning or dispatch history cannot be reduced below the committed amount."

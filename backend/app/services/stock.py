@@ -218,6 +218,25 @@ def list_transactions(
 
 
 def create_transaction(db: Session, payload: TransactionCreate) -> TransactionOut:
+    return create_transactions(db, [payload])[0]
+
+
+def create_transactions(db: Session, payloads: list[TransactionCreate]) -> list[TransactionOut]:
+    if len({payload.item_id for payload in payloads}) != len(payloads):
+        raise AppError(422, "Each item can appear only once per stock entry")
+    try:
+        results = {
+            payload.item_id: _post_transaction(db, payload)
+            for payload in sorted(payloads, key=lambda payload: payload.item_id)
+        }
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return [results[payload.item_id] for payload in payloads]
+
+
+def _post_transaction(db: Session, payload: TransactionCreate) -> TransactionOut:
     if payload.type == StockTxnType.DISPATCH:
         raise AppError(422, "Dispatch entries are created by recording an actual dispatch")
     if payload.type in (StockTxnType.OPENING, StockTxnType.RECEIPT) and payload.quantity < 0:
@@ -246,7 +265,7 @@ def create_transaction(db: Session, payload: TransactionCreate) -> TransactionOu
         remarks=payload.remarks.strip() if payload.remarks else None,
     )
     db.add(txn)
-    db.commit()
+    db.flush()
     db.refresh(txn)
 
     return TransactionOut(

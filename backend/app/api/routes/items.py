@@ -5,7 +5,8 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_roles
 from app.core.database import get_db
-from app.models import Role, User
+from app.services.delete_record import delete_record
+from app.models import Item, Role, User
 from app.schemas.common import Message, Page
 from app.schemas.items import ItemCreate, ItemFamilyList, ItemOut, ItemUpdate
 from app.services import items as item_service
@@ -73,11 +74,10 @@ def update_item(
 
 
 @router.delete("/{item_id}", response_model=Message)
-def deactivate_item(
+def delete_item(
     item_id: int,
     _: Writer,
     db: Annotated[Session, Depends(get_db)],
 ) -> Message:
-    item = item_service.get_item(db, item_id)
-    item_service.update_item(db, item_id, ItemUpdate(is_active=False))
-    return Message(message=f"{item.name} deactivated")
+    item = delete_record(db, Item, item_id, "Item")
+    return Message(message=f"{item.name} deleted")

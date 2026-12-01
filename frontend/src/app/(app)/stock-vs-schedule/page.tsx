@@ -1,4 +1,5 @@
 "use client";
+import { ReportChart, PrintReport } from "@/components/workflows/report-chart";
 
 import { useState } from "react";
 import { AlertTriangle, ArrowDownRight, PackageSearch, ShieldAlert } from "lucide-react";
@@ -217,6 +218,7 @@ export default function StockVsSchedulePage() {
         Shortfall compares that demand with live stock for each item. Threshold status is independent of schedule coverage.
       </p>
 
+      <ReportChart title="Stock vs schedule · current page" rows={[{ label: "Available stock", value: (data?.items ?? []).reduce((sum, row) => sum + Number(row.available), 0) }, { label: "Outstanding schedule", value: (data?.items ?? []).reduce((sum, row) => sum + Number(row.planned_quantity), 0) }]} />
       <TableShell
         footer={
           data && data.total > 0 ? (
@@ -330,6 +332,7 @@ export default function StockVsSchedulePage() {
           </tbody>
         </table>
       </TableShell>
+      <PrintReport />
 
       {data && (
         <p className="text-xs text-slate-500">

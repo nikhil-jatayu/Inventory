@@ -89,3 +89,12 @@ body {
   opacity: 0.5;
   text-decoration: line-through;
 }
+
+
+@media print {
+  aside { display: none !important; }
+  main { color: #000; }
+  thead { display: table-header-group; }
+  tr { break-inside: avoid; }
+  * { print-color-adjust: exact; }
+}

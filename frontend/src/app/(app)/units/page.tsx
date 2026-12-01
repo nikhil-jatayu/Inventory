@@ -1,10 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { MapPin, Plus, Power, PowerOff } from "lucide-react";
+import { MapPin, Plus, Power } from "lucide-react";
 
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { DeleteButton } from "@/components/ui/delete-button";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { PageHeader, TableShell } from "@/components/ui/page";
@@ -41,11 +42,23 @@ export default function UnitsPage() {
     }
   }
 
-  async function toggleUnit(unit: Unit) {
+  async function deleteUnit(unit: Unit) {
+    if (!window.confirm(`Permanently delete ${unit.name}?`)) return;
     setError(null);
     try {
-      await api(`/units/${unit.id}`, { method: "PATCH", body: { is_active: !unit.is_active } });
-      setNotice(`${unit.name} ${unit.is_active ? "deactivated" : "activated"}. Existing transaction history is retained.`);
+      await api(`/units/${unit.id}`, { method: "DELETE" });
+      setNotice(`${unit.name} deleted.`);
+      setRefresh(value => value + 1);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to delete the location.");
+    }
+  }
+
+  async function reactivateUnit(unit: Unit) {
+    setError(null);
+    try {
+      await api(`/units/${unit.id}`, { method: "PATCH", body: { is_active: true } });
+      setNotice(`${unit.name} reactivated.`);
       setRefresh((value) => value + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to update the unit.");
@@ -69,11 +82,14 @@ export default function UnitsPage() {
           <thead className="bg-slate-50/70"><tr><th className="px-4 py-3 text-left text-xs font-semibold uppercase text-slate-500">Location</th><th className="px-4 py-3 text-left text-xs font-semibold uppercase text-slate-500">Status</th><th className="px-4 py-3 text-right text-xs font-semibold uppercase text-slate-500">Action</th></tr></thead>
           <tbody className="divide-y divide-slate-100">
             {units.length === 0 && <tr><td colSpan={3} className="px-4 py-8 text-center text-slate-500">No units found.</td></tr>}
-            {units.map((unit) => <tr key={unit.id}><td className="px-4 py-3"><div className="flex items-center gap-2 font-medium text-slate-800"><MapPin className="h-4 w-4 text-slate-400" />{unit.name}</div></td><td className="px-4 py-3"><Badge tone={unit.is_active ? "emerald" : "slate"}>{unit.is_active ? "Active" : "Inactive"}</Badge></td><td className="px-4 py-3 text-right">{writable && <Button variant="ghost" size="sm" onClick={() => toggleUnit(unit)}>{unit.is_active ? <><PowerOff className="h-3.5 w-3.5" /> Deactivate</> : <><Power className="h-3.5 w-3.5" /> Activate</>}</Button>}</td></tr>)}
+            {units.map((unit) => <tr key={unit.id}><td className="px-4 py-3"><div className="flex items-center gap-2 font-medium text-slate-800"><MapPin className="h-4 w-4 text-slate-400" />{unit.name}</div></td><td className="px-4 py-3"><Badge tone={unit.is_active ? "emerald" : "slate"}>{unit.is_active ? "Active" : "Inactive"}</Badge></td><td className="px-4 py-3 text-right">{writable && <div className="flex justify-end gap-1">
+              {!unit.is_active && <Button variant="ghost" size="sm" onClick={() => reactivateUnit(unit)}><Power className="h-3.5 w-3.5" /> Reactivate</Button>}
+              <DeleteButton label={`Delete location ${unit.name}`} onClick={() => deleteUnit(unit)} />
+            </div>}</td></tr>)}
           </tbody>
         </table>
       </TableShell>
-      <p className="text-xs text-slate-500">Deactivating a unit removes it from new-entry dropdowns without deleting records that already reference it.</p>
+      <p className="text-xs text-slate-500">Only locations without linked records can be deleted.</p>
     </div>
   );
 }

@@ -196,7 +196,9 @@ export default function DashboardPage() {
         <DispatchCalendar plans={gantt.data ?? []} range={ganttRange} loading={gantt.loading} />
       </section>}
 
-      {report && <DashboardCharts report={report} />}
+      <div id="sales-vs-schedule" className="scroll-mt-20">
+        {report && <DashboardCharts report={report} />}
+      </div>
     </div>
   );
 }

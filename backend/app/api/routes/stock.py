@@ -3,6 +3,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
+from pydantic import Field
 
 from app.api.deps import get_current_user, require_roles
 from app.core.database import get_db
@@ -88,3 +89,12 @@ def create_transaction(
     db: Annotated[Session, Depends(get_db)],
 ) -> TransactionOut:
     return stock_service.create_transaction(db, payload)
+
+
+@router.post("/transactions/batch", response_model=list[TransactionOut], status_code=status.HTTP_201_CREATED)
+def create_transactions(
+    payload: Annotated[list[TransactionCreate], Field(min_length=1, max_length=100)],
+    _: Writer,
+    db: Annotated[Session, Depends(get_db)],
+) -> list[TransactionOut]:
+    return stock_service.create_transactions(db, payload)

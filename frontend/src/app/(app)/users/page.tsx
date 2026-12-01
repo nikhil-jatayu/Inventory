@@ -7,11 +7,12 @@ import { LockKeyhole, Pencil, Plus, Search, ShieldAlert } from "lucide-react";
 import { UserModal } from "@/components/users/user-modal";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { DeleteButton } from "@/components/ui/delete-button";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
 import { EmptyRow, LoadingRow, PageHeader, TableShell } from "@/components/ui/page";
 import { Pagination } from "@/components/ui/pagination";
-import { qs } from "@/lib/api";
+import { api, qs } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useApiQuery, useDebouncedValue } from "@/lib/hooks";
 import { ROLE_LABELS, roleTone, type Page, type User } from "@/lib/types";
@@ -23,6 +24,7 @@ export default function UsersPage() {
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebouncedValue(search);
   const [page, setPage] = useState(1);
+  const [deleteError, setDeleteError] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [modalOpen, setModalOpen] = useState(false);
@@ -41,6 +43,18 @@ export default function UsersPage() {
     const timer = setTimeout(() => setNotice(null), 4500);
     return () => clearTimeout(timer);
   }, [notice]);
+
+  async function deleteUser(row: User) {
+    if (!window.confirm(`Permanently delete ${row.username}?`)) return;
+    setDeleteError("");
+    try {
+      await api(`/users/${row.id}`, { method: "DELETE" });
+      setNotice(`${row.username} deleted.`);
+      setRefresh(value => value + 1);
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : "Unable to delete the user.");
+    }
+  }
 
   if (!isAdmin) {
     return (
@@ -64,6 +78,7 @@ export default function UsersPage() {
 
   return (
     <div className="space-y-5">
+      {deleteError && <Alert tone="error">{deleteError}</Alert>}
       <PageHeader
         title="Users"
         description="Create accounts and control what each role can do."
@@ -75,7 +90,7 @@ export default function UsersPage() {
             }}
           >
             <Plus className="h-4 w-4" />
-            New user
+            Add User
           </Button>
         }
       />
@@ -176,6 +191,9 @@ export default function UsersPage() {
                       <Pencil className="h-3.5 w-3.5" />
                       Edit
                     </Button>
+                    {user?.id !== row.id && (
+                      <DeleteButton label={`Delete user ${row.username}`} onClick={() => deleteUser(row)} />
+                    )}
                   </td>
                 </tr>
               ))

@@ -1,4 +1,5 @@
 "use client";
+import { ReportChart, PrintReport } from "@/components/workflows/report-chart";
 
 import { useEffect, useState } from "react";
 
@@ -228,7 +229,7 @@ export default function StockPage() {
           writable && (
             <Button onClick={() => openEntry(null, "RECEIPT")}>
               <Plus className="h-4 w-4" />
-              New stock entry
+              Add Stock
             </Button>
           )
         }
@@ -356,7 +357,8 @@ export default function StockPage() {
             </div>
           </section>
 
-          <TableShell
+          <ReportChart title="Available stock by family · current page" rows={(statusData?.items ?? []).map(row => ({ label: row.family, value: row.available }))} />
+      <TableShell
             footer={
               statusData && statusData.total > 0 ? (
                 <Pagination
@@ -463,6 +465,7 @@ export default function StockPage() {
               </tbody>
             </table>
           </TableShell>
+      <PrintReport />
         </>
       ) : (
         <>
@@ -623,6 +626,7 @@ export default function StockPage() {
               </tbody>
             </table>
           </TableShell>
+          <PrintReport />
         </>
       )}
 

@@ -34,6 +34,7 @@ type NavGroup = {
   key: string;
   label: string;
   icon: LucideIcon;
+  href?: string;
   children: NavChild[];
   adminOnly?: boolean;
 };
@@ -42,13 +43,15 @@ const NAV_GROUPS: NavGroup[] = [
   {
     key: "dashboard",
     label: "Dashboard",
+    href: "/dashboard",
     icon: LayoutDashboard,
     children: [
       { href: "/sales", label: "Sale" },
       { href: "/planning", label: "Dispatch Schedule (DS)" },
-      { href: "/dashboard", label: "Sale vs DS" },
+      { href: "/sales-vs-schedule", label: "Sale vs DS" },
       { href: "/stock-vs-schedule", label: "Stock vs DS" },
       { href: "/reports", label: "Reports" },
+      { href: "/purchase-rejection-history", label: "Purchase Rejection History" },
     ],
   },
   {
@@ -56,7 +59,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: "Dispatch",
     icon: Truck,
     children: [
-      { href: "/dispatch-schedule", label: "Create Dispatch Schedule +" },
+      { href: "/dispatch-schedule", label: "Create Dispatch Schedule" },
     ],
   },
   {
@@ -64,9 +67,9 @@ const NAV_GROUPS: NavGroup[] = [
     label: "Sale",
     icon: ReceiptText,
     children: [
-      { href: "/dispatches", label: "Add Sale +" },
-      { href: "/rejections", label: "Add Rejection +" },
-      { href: "/purchase-orders", label: "Add PO +" },
+      { href: "/dispatches", label: "Add Sale" },
+      { href: "/rejections", label: "Add Unit Rejection" },
+      { href: "/purchase-orders", label: "Add PO" },
     ],
   },
   {
@@ -74,9 +77,9 @@ const NAV_GROUPS: NavGroup[] = [
     label: "Purchase",
     icon: ShoppingCart,
     children: [
-      { href: "/purchases", label: "Add Purchase +" },
-      { href: "/purchase-planning", label: "Add Purchase Planning +" },
-      { href: "/purchase-rejections", label: "Add Purchase Rejections +" },
+      { href: "/purchases", label: "Add Purchase" },
+      { href: "/purchase-planning", label: "Create Purchase Plan" },
+      { href: "/purchase-rejections", label: "Add Purchase Rejection" },
     ],
   },
   {
@@ -84,8 +87,8 @@ const NAV_GROUPS: NavGroup[] = [
     label: "Stock",
     icon: Boxes,
     children: [
-      { href: "/stock", label: "Add Stock +" },
-      { href: "/items", label: "Add Item +" },
+      { href: "/stock", label: "Add Stock" },
+      { href: "/items", label: "Add Item" },
     ],
   },
   {
@@ -104,6 +107,11 @@ function isActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
+function isGroupActive(pathname: string, group: NavGroup): boolean {
+  return Boolean(group.href && isActive(pathname, group.href)) ||
+    group.children.some(child => isActive(pathname, child.href));
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { user, logout } = useAuth();
   const pathname = usePathname();
@@ -116,9 +124,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const groups = NAV_GROUPS.filter(
     (group) => !group.adminOnly || user.role === "ADMIN",
   );
-  const currentGroup = groups.find((group) =>
-    group.children.some((child) => isActive(pathname, child.href)),
-  );
+  const currentGroup = groups.find(group => isGroupActive(pathname, group));
   const current = currentGroup?.children.find((child) =>
     isActive(pathname, child.href),
   );
@@ -169,13 +175,36 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </p>
           {groups.map((group) => {
             const Icon = group.icon;
-            const groupActive = group.children.some((child) =>
-              isActive(pathname, child.href),
-            );
+            const groupActive = isGroupActive(pathname, group);
             const open = openGroups[group.key] ?? groupActive;
             return (
               <div key={group.key}>
-                <button
+                {group.href ? (
+                  <div className={cn("flex items-center rounded-lg", groupActive ? "text-indigo-700" : "text-slate-700 hover:bg-slate-50")}>
+                    <Link
+                      href={group.href}
+                      aria-current={isActive(pathname, group.href) ? "page" : undefined}
+                      onClick={() => {
+                        setOpenGroups(state => ({ ...state, [group.key]: true }));
+                        setMobileOpen(false);
+                      }}
+                      className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-lg px-2.5 text-sm font-medium"
+                    >
+                      <Icon className={cn("h-4.5 w-4.5 shrink-0", groupActive ? "text-indigo-600" : "text-slate-400")} />
+                      {group.label}
+                    </Link>
+                    <button
+                      type="button"
+                      aria-label={open ? "Collapse Dashboard menu" : "Expand Dashboard menu"}
+                      aria-expanded={open}
+                      aria-controls={`nav-group-${group.key}`}
+                      onClick={() => setOpenGroups(state => ({ ...state, [group.key]: !open }))}
+                      className="grid h-11 w-11 shrink-0 place-items-center rounded-lg hover:bg-slate-100"
+                    >
+                      <ChevronDown className={cn("h-4 w-4 text-slate-400 transition-transform", open && "rotate-180")} />
+                    </button>
+                  </div>
+                ) : <button
                   type="button"
                   onClick={() =>
                     setOpenGroups((state) => ({ ...state, [group.key]: !open }))
@@ -202,7 +231,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       open && "rotate-180",
                     )}
                   />
-                </button>
+                </button>}
                 {open && (
                   <div
                     id={`nav-group-${group.key}`}
@@ -260,7 +289,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </aside>
 
       <div className="lg:pl-64 flex-1 flex flex-col">
-        <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/85 backdrop-blur">
+        <header className="print:hidden sticky top-0 z-20 border-b border-slate-200 bg-white/85 backdrop-blur">
           <div className="flex h-16 items-center gap-3 px-4 sm:px-6 lg:px-8">
             <button
               type="button"
@@ -276,7 +305,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 {currentGroup?.label ?? "Workspace"}
               </p>
               <p className="truncate text-sm font-medium text-slate-700">
-                {current?.label ?? "Inventory management"}
+                {current?.label ?? currentGroup?.label ?? "Inventory management"}
               </p>
             </div>
 
@@ -293,7 +322,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        <main className="flex-1 mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+        <main className="print:max-w-none print:p-0 flex-1 mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
           {children}
         </main>
 

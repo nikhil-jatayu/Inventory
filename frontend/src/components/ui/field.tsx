@@ -3,15 +3,15 @@ import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTML
 import { cn } from "@/lib/utils";
 
 const controlClasses =
-  "w-full rounded-lg border-0 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm ring-1 ring-inset ring-slate-300 placeholder:text-slate-400 focus:ring-2 focus:ring-inset focus:ring-indigo-500 disabled:bg-slate-50 disabled:text-slate-500";
+  "w-full rounded-lg border-0 bg-white px-3 py-2 text-base text-slate-900 [@media(pointer:fine)]:text-sm shadow-sm ring-1 ring-inset ring-slate-300 placeholder:text-slate-400 focus:ring-2 focus:ring-inset focus:ring-indigo-500 disabled:bg-slate-50 disabled:text-slate-500";
 
 export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
-  return <input className={cn(controlClasses, "h-9.5", className)} {...props} />;
+  return <input className={cn(controlClasses, "min-w-0 h-11 sm:h-9.5", className)} {...props} />;
 }
 
 export function Select({ className, children, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
   return (
-    <select className={cn(controlClasses, "h-9.5 cursor-pointer pr-8", className)} {...props}>
+    <select className={cn(controlClasses, "min-w-0 h-11 cursor-pointer pr-8 sm:h-9.5", className)} {...props}>
       {children}
     </select>
   );

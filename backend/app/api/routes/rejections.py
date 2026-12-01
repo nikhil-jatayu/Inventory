@@ -6,7 +6,8 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_roles
 from app.core.database import get_db
-from app.models import Role, User
+from app.services.delete_record import delete_record
+from app.models import RejectionIssue, Role, User
 from app.schemas.common import Message, Page
 from app.schemas.rejections import (
     RejectionBatchCreate,
@@ -108,13 +109,13 @@ def update_rejection_issue(
 
 
 @router.delete("/rejection-issues/{issue_id}", response_model=Message)
-def deactivate_rejection_issue(
+def delete_rejection_issue(
     issue_id: int,
     _: Writer,
     db: Annotated[Session, Depends(get_db)],
 ) -> Message:
-    issue = rejection_service.deactivate_issue(db, issue_id)
-    return Message(message=f"{issue.name} deactivated")
+    issue = delete_record(db, RejectionIssue, issue_id, "Rejection issue")
+    return Message(message=f"{issue.name} deleted")
 
 
 @router.get("/reports/rejections", response_model=RejectionReport, deprecated=True)

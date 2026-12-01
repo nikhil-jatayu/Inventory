@@ -86,7 +86,7 @@ export function UserModal({ open, user, currentUserId, onClose, onSaved }: UserM
     <Modal
       open={open}
       onClose={onClose}
-      title={user ? "Edit user" : "New user"}
+      title={user ? "Edit user" : "Add User"}
       description={user ? "Update access and reset the password if needed." : "Create an account and assign a role."}
       footer={
         <div className="flex justify-end gap-2">
@@ -165,22 +165,11 @@ export function UserModal({ open, user, currentUserId, onClose, onSaved }: UserM
             </Select>
           </Field>
 
-          {user && (
-            <Field
-              label="Account status"
-              htmlFor="user-active"
-              hint={editingSelf ? "You cannot deactivate your own account." : undefined}
-            >
-              <Select
-                id="user-active"
-                value={isActive ? "active" : "inactive"}
-                disabled={editingSelf}
-                onChange={(event) => setIsActive(event.target.value === "active")}
-              >
-                <option value="active">Active</option>
-                <option value="inactive">Inactive</option>
-              </Select>
-            </Field>
+          {user && !user.is_active && !editingSelf && (
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={isActive} onChange={event => setIsActive(event.target.checked)} />
+              Reactivate account
+            </label>
           )}
         </div>
 

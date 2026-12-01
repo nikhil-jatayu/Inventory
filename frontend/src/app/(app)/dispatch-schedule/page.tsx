@@ -14,7 +14,12 @@ import { useApiQuery } from "@/lib/hooks";
 import { todayISO } from "@/lib/utils";
 import { PageHeader } from "@/components/ui/page";
 
-export function DispatchScheduleForm({
+import { UnitPicker } from "@/components/workflows/unit-picker";
+import { categoryForRange } from "@/lib/planning";
+import type { Item, Page, Priority, Unit } from "@/lib/types";
+import { regularItems, regularItemLabel, matchesRegularItem, type RegularItem } from "@/lib/regular-items";
+
+function DispatchScheduleForm({
   onSaved,
 }: {
   onSaved: (message: string) => void;
@@ -25,55 +30,36 @@ export function DispatchScheduleForm({
   const [lines, setLines] = useState<
     {
       key: string;
+      regular?: RegularItem;
+      priority?: Priority | "";
       item_id: number | null;
       item_name: string | null;
       quantity: string;
       start: string;
       end: string;
     }[]
-  >(() => [
-    {
-      key: "1",
-      item_id: null,
-      item_name: null,
-      quantity: "",
-      start: todayISO(),
-      end: todayISO(),
-    },
-  ]);
-  const [nextKey, setNextKey] = useState(2);
+  >(() => regularItems.map((regular, index) => ({
+    key: String(index + 1), regular, item_id: null, item_name: null,
+    quantity: "", start: todayISO(), end: todayISO(),
+  })));
+  const [nextKey, setNextKey] = useState(regularItems.length + 1);
+  const [unit, setUnit] = useState("");
+  const units = useApiQuery<Unit[]>("/units");
+  const settings = useApiQuery<{lead_times: Record<Priority, number>}>("/planning/settings");
   const [search, setSearch] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  const itemsQuery = useApiQuery(`/items?include_inactive=false`, 0);
-
-  const items = (() => {
-    const data = itemsQuery.data;
-
-    if (Array.isArray(data)) {
-      return data as { id: number; name: string }[];
-    }
-
-    if (data && typeof data === "object") {
-      const response = data as {
-        items?: { id: number; name: string }[];
-        data?: { id: number; name: string }[];
-        results?: { id: number; name: string }[];
-      };
-
-      if (Array.isArray(response.items)) return response.items;
-      if (Array.isArray(response.data)) return response.data;
-      if (Array.isArray(response.results)) return response.results;
-    }
-
-    return [];
-  })();
+  const itemsQuery = useApiQuery<Page<Item>>("/items?is_active=true&page_size=100");
+  const items = itemsQuery.data?.items ?? [];
+  const itemId = (row: (typeof lines)[number]) =>
+    row.item_id ?? (row.regular ? items.find(item => matchesRegularItem(item, row.regular!))?.id : undefined);
 
   function update(
     key: string,
     change: Partial<{
+      priority: Priority | "";
       item_id: number | null;
       item_name: string | null;
       quantity: string;
@@ -89,13 +75,15 @@ export function DispatchScheduleForm({
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
-    if (lines.length === 0) return setError("Add at least one item.");
-    if (lines.some((row) => !row.item_id))
+    if (!unit) return setError("Select a unit.");
+    const entered = lines.filter(row => row.quantity.trim());
+    if (!entered.length) return setError("Enter a quantity for at least one item.");
+    if (entered.some((row) => !itemId(row)))
       return setError("Select an item for every row.");
-    if (lines.some((row) => row.end < row.start))
+    if (entered.some((row) => !row.start || !row.end || row.end < row.start))
       return setError("End date must be on or after start date.");
     if (
-      lines.some(
+      entered.some(
         (row) =>
           !Number.isFinite(Number(row.quantity)) || Number(row.quantity) <= 0,
       )
@@ -103,8 +91,10 @@ export function DispatchScheduleForm({
       return setError("Enter a positive quantity for every row.");
     setSaving(true);
     try {
-      const payload = lines.map((row) => ({
-        item_id: row.item_id!,
+      const payload = entered.map((row) => ({
+        item_id: itemId(row),
+        unit_id: Number(unit),
+        priority_override: row.priority || null,
         quantity: Number(row.quantity),
         planned_date: row.start,
         planned_end_date: row.end,
@@ -113,8 +103,9 @@ export function DispatchScheduleForm({
         method: "POST",
         body: { lines: payload },
       });
-      onSaved(`${lines.length} dispatch schedule(s) created.`);
-      setNotice(`${lines.length} dispatch schedule(s) created.`);
+      setLines(old => old.map(row => ({ ...row, quantity: "" })));
+      onSaved(`${entered.length} dispatch schedule(s) created.`);
+      setNotice(`${entered.length} dispatch schedule(s) created.`);
     } catch (caught) {
       setError(
         caught instanceof Error
@@ -126,13 +117,12 @@ export function DispatchScheduleForm({
     }
   }
 
-  // Always call useApiQuery (it handles loading gracefully when data isn't needed)
-  const _ = itemsQuery;
-
-  const blocked = Boolean(itemsQuery.loading || itemsQuery.error);
+  const blocked = Boolean(itemsQuery.loading || itemsQuery.error || settings.loading || settings.error);
 
   return (
     <form onSubmit={submit} className="space-y-4">
+      <UnitPicker units={units.data ?? []} value={unit} disabled={saving} onChange={setUnit} />
+      {(units.error || settings.error) && <Alert tone="error">{units.error || settings.error}</Alert>}
       {(error || itemsQuery.error) && (
         <Alert tone="error">{error || itemsQuery.error}</Alert>
       )}
@@ -150,7 +140,7 @@ export function DispatchScheduleForm({
         <table className="w-full min-w-[640px] text-sm">
           <thead className="bg-slate-50 text-left text-xs text-slate-600">
             <tr>
-              {["Sr. No.", "Item", "Quantity", "Start", "End", ""].map(
+              {["Sr. No.", "Item", "Quantity", "Start", "End", "Category", ""].map(
                 (heading, index) => (
                   <th key={index} className="p-2">
                     {heading}
@@ -166,9 +156,8 @@ export function DispatchScheduleForm({
                   <td className="p-2">{index + 1}</td>
                   <td className="p-2 min-w-[320px]">
                     <Select
-                      required
                       disabled={saving}
-                      value={row.item_id ?? ""}
+                      value={itemId(row) ?? ""}
                       onChange={(event) =>
                         update(row.key, {
                           item_id:
@@ -184,10 +173,10 @@ export function DispatchScheduleForm({
                         })
                       }
                     >
-                      <option value="">Select item</option>
+                      <option value="">{row.regular ? regularItemLabel(row.regular) : "Select item"}</option>
                       {items.map((item) => (
                         <option key={item.id} value={item.id}>
-                          {item.name}
+                          {regularItemLabel(item)}
                         </option>
                       ))}
                     </Select>
@@ -203,7 +192,6 @@ export function DispatchScheduleForm({
                       type="number"
                       min="0.01"
                       step="0.01"
-                      required
                       value={row.quantity}
                       disabled={saving}
                       onChange={(event) =>
@@ -215,7 +203,6 @@ export function DispatchScheduleForm({
                     <Input
                       aria-label={`Start ${index + 1}`}
                       type="date"
-                      required
                       value={row.start}
                       disabled={saving}
                       onChange={(event) =>
@@ -228,13 +215,22 @@ export function DispatchScheduleForm({
                       aria-label={`End ${index + 1}`}
                       type="date"
                       min={row.start}
-                      required
                       value={row.end}
                       disabled={saving}
                       onChange={(event) =>
                         update(row.key, { end: event.target.value })
                       }
                     />
+                  </td>
+                  <td className="p-2">
+                    <Select aria-label={`Category ${index + 1}`} value={row.priority ?? ""}
+                      disabled={saving || !settings.data}
+                      onChange={event => update(row.key, { priority: event.target.value as Priority | "" })}>
+                      <option value="">Auto · {categoryForRange(row.start, row.end, settings.data?.lead_times)?.category ?? "Set dates"}</option>
+                      <option value="NORMAL">Normal</option>
+                      <option value="URGENT">Urgent</option>
+                      <option value="EMERGENCY">Emergency</option>
+                    </Select>
                   </td>
                   <td className="p-2">
                     <Button
@@ -297,18 +293,13 @@ export function DispatchScheduleForm({
   );
 }
 
-export default function DispatchSchedulePage({
-  onSaved,
-}: {
-  onSaved?: (message: string) => void;
-}) {
+export default function DispatchSchedulePage() {
   const { user } = useAuth();
   const writable = canWrite(user?.role, "planning");
   const [notice, setNotice] = useState("");
 
   function handleSaved(message: string) {
     setNotice(message);
-    if (onSaved) onSaved(message);
   }
 
   if (!writable) {

@@ -9,7 +9,9 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
 import { api } from "@/lib/api";
-import type { StockTxnType } from "@/lib/types";
+import { useApiQuery } from "@/lib/hooks";
+import { regularItems, regularItemLabel, matchesRegularItem, type RegularItem } from "@/lib/regular-items";
+import type { Item, Page, StockTxnType } from "@/lib/types";
 import { todayISO } from "@/lib/utils";
 
 interface TransactionModalProps {
@@ -27,9 +29,14 @@ export function TransactionModal({
   onClose,
   onSaved,
 }: TransactionModalProps) {
-  const [item, setItem] = useState<ItemOption | null>(
-    fixedItem ? { id: fixedItem.id, name: fixedItem.name, family: fixedItem.family } : null,
+  const items = useApiQuery<Page<Item>>(open && !fixedItem ? "/items?is_active=true&page_size=100" : null);
+  const [rows, setRows] = useState<{ key: number; regular?: RegularItem; item?: ItemOption | null; quantity: string }[]>(
+    () => regularItems.map((regular, key) => ({ key, regular, quantity: "" })),
   );
+  const [nextKey, setNextKey] = useState(regularItems.length);
+  const itemFor = (row: (typeof rows)[number]) => row.regular
+    ? items.data?.items.find(item => matchesRegularItem(item, row.regular!))
+    : row.item;
   const [type, setType] = useState<"OPENING" | "RECEIPT" | "ADJUSTMENT">(defaultType);
   const [quantity, setQuantity] = useState("");
   const [date, setDate] = useState(todayISO());
@@ -44,36 +51,34 @@ export function TransactionModal({
     event.preventDefault();
     setError(null);
 
-    if (!item) {
-      setError("Select an item.");
+    const entered = fixedItem
+      ? [{ item: fixedItem, quantity }]
+      : rows.filter(row => row.quantity.trim()).map(row => ({ item: itemFor(row), quantity: row.quantity }));
+    if (!entered.length || entered.some(row => !row.item)) {
+      setError("Select an item and enter a quantity for at least one row.");
       return;
     }
-    const value = Number(quantity);
-    if (!quantity.trim() || !Number.isFinite(value) || value === 0) {
-      setError("Enter a non-zero quantity.");
-      return;
-    }
-    if (!isAdjustment && value < 0) {
-      setError("Opening stock and receipts must be positive. Use an adjustment to reduce stock.");
+    if (entered.some(row => !Number.isFinite(Number(row.quantity)) || !Number(row.quantity)
+      || (!isAdjustment && Number(row.quantity) < 0))) {
+      setError(isAdjustment ? "Enter a non-zero quantity." : "Opening stock and receipts must be positive.");
       return;
     }
 
     setSaving(true);
     try {
-      await api("/stock/transactions", {
+      const payload = entered.map(row => ({
+        item_id: row.item!.id,
+        type,
+        quantity: Number(row.quantity),
+        date,
+        ref: ref.trim() || null,
+        remarks: remarks.trim() || null,
+      }));
+      await api(fixedItem ? "/stock/transactions" : "/stock/transactions/batch", {
         method: "POST",
-        body: {
-          item_id: item.id,
-          type,
-          quantity: value,
-          date,
-          ref: ref.trim() || null,
-          remarks: remarks.trim() || null,
-        },
+        body: fixedItem ? payload[0] : payload,
       });
-      const label =
-        type === "RECEIPT" ? "Receipt" : type === "OPENING" ? "Opening stock" : "Adjustment";
-      onSaved(`${label} recorded for ${item.name}.`);
+      onSaved(`Stock entry recorded for ${entered.length} item(s).`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to save the stock entry.");
       setSaving(false);
@@ -84,7 +89,7 @@ export function TransactionModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="New stock entry"
+      title="Add Stock"
       description="Post opening stock, a receipt, or a signed adjustment to the ledger."
       footer={
         <div className="flex justify-end gap-2">
@@ -108,9 +113,28 @@ export function TransactionModal({
             </div>
           </Field>
         ) : (
-          <Field label="Item" required>
-            <ItemPicker value={item} onChange={setItem} />
-          </Field>
+          <div className="space-y-2">
+            {items.error && <Alert tone="error">{items.error}</Alert>}
+            {rows.map((row, index) => (
+              <div key={row.key} className="grid grid-cols-[minmax(0,1fr)_6rem_auto] items-center gap-2">
+                {row.regular ? <span className="text-sm">{regularItemLabel(row.regular)}</span> : (
+                  <ItemPicker value={row.item ?? null} onChange={item => setRows(old =>
+                    old.map(current => current.key === row.key ? { ...current, item } : current))} />
+                )}
+                <Input type="number" step="0.01" aria-label={`Quantity ${index + 1}`}
+                  disabled={saving || Boolean(row.regular && !itemFor(row))} value={row.quantity}
+                  onChange={event => setRows(old => old.map(current => current.key === row.key
+                    ? { ...current, quantity: event.target.value } : current))} />
+                <Button type="button" variant="ghost" disabled={saving}
+                  onClick={() => setRows(old => old.filter(current => current.key !== row.key))}>Remove</Button>
+              </div>
+            ))}
+            <Button type="button" variant="secondary" disabled={saving || rows.length >= 100}
+              onClick={() => {
+                setRows(old => [...old, { key: nextKey, quantity: "" }]);
+                setNextKey(key => key + 1);
+              }}>Add Item</Button>
+          </div>
         )}
 
         <div className="grid gap-4 sm:grid-cols-2">
@@ -127,7 +151,7 @@ export function TransactionModal({
               <option value="ADJUSTMENT">Adjustment</option>
             </Select>
           </Field>
-          <Field
+          {fixedItem && <Field
             label="Quantity"
             htmlFor="stock-quantity"
             hint={isAdjustment ? "Use a negative number to reduce stock." : "Must be positive."}
@@ -142,7 +166,7 @@ export function TransactionModal({
               placeholder={isAdjustment ? "-5" : "100"}
               autoFocus={!fixedItem}
             />
-          </Field>
+          </Field>}
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
