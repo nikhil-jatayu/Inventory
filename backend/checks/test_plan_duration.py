@@ -2,14 +2,16 @@
 import unittest
 from datetime import date, timedelta
 from unittest.mock import patch
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 from app.models import Base, Item, Unit, User, Role, Priority
 from app.schemas.planning import DispatchPlanCreate, DispatchPlanUpdate
 from app.schemas.purchases import PurchasePlanCreate
 from app.schemas.dispatches import DispatchCreate
 from app.models import StockTransaction, StockTxnType
-from app.services import planning, purchases, dispatches
+from app.services import planning, purchases, dispatches, stock
+from app.core.errors import AppError
+from app.schemas.stock import TransactionCreate
 
 
 class DurationTests(unittest.TestCase):
@@ -52,6 +54,33 @@ class DurationTests(unittest.TestCase):
         self.assertEqual(d.priority,Priority.EMERGENCY)
         d=planning.update_dispatch_plan(self.db,d.id,DispatchPlanUpdate(planned_end_date=start+timedelta(days=5)))
         self.assertFalse(d.warning)
+
+    def test_explicit_dispatch_override_and_return_to_auto(self):
+        start = date(2025, 11, 24)
+        plan = planning.create_dispatch_plan(self.db, DispatchPlanCreate(
+            item_id=1, unit_id=1, quantity=20, planned_date=start,
+            planned_end_date=start + timedelta(days=21),
+            priority_override=Priority.EMERGENCY,
+        ))
+        self.assertEqual(plan.priority, Priority.EMERGENCY)
+        updated = planning.update_dispatch_plan(self.db, plan.id, DispatchPlanUpdate(quantity=21))
+        self.assertEqual(updated.priority, Priority.EMERGENCY)
+        automatic = planning.update_dispatch_plan(self.db, plan.id, DispatchPlanUpdate(priority_override=None))
+        self.assertEqual(automatic.priority, Priority.NORMAL)
+
+    def test_stock_batch_rolls_back_when_a_later_row_fails(self):
+        first = TransactionCreate(item_id=1, type=StockTxnType.RECEIPT, quantity=5)
+        missing = TransactionCreate(item_id=999, type=StockTxnType.RECEIPT, quantity=5)
+        with self.assertRaises(AppError):
+            stock.create_transactions(self.db, [first, missing])
+        self.assertEqual(self.db.scalar(select(func.count()).select_from(StockTransaction)), 1)
+
+        second_item = Item(name="Second", project="Test", family="Test")
+        self.db.add(second_item)
+        self.db.commit()
+        second = TransactionCreate(item_id=second_item.id, type=StockTxnType.RECEIPT, quantity=7)
+        saved = stock.create_transactions(self.db, [second, first])
+        self.assertEqual([row.item_id for row in saved], [second_item.id, 1])
 
     def test_cross_month_gantt_and_actual_markers(self):
         start=date(2025,11,24); end=date(2025,12,15)

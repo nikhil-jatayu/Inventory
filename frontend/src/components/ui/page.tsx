@@ -72,8 +72,8 @@ export function SortHeader({
 
 export function TableShell({ children, footer }: { children: ReactNode; footer?: ReactNode }) {
   return (
-    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-      <div className="overflow-x-auto">{children}</div>
+    <div className="overflow-hidden print:overflow-visible rounded-xl border border-slate-200 bg-white shadow-sm">
+      <div className="overflow-x-auto print:overflow-visible">{children}</div>
       {footer}
     </div>
   );

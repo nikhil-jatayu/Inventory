@@ -173,7 +173,7 @@ def create_dispatch_plan(db: Session, payload: DispatchPlanCreate, *, commit: bo
         planned_end_date=end_date,
         quantity=payload.quantity,
         fulfilled_quantity=ZERO,
-        priority=priority_for_range(payload.planned_date, end_date),
+        priority=payload.priority_override or priority_for_range(payload.planned_date, end_date),
         status=PlanStatus.PLANNED,
     )
     db.add(plan)
@@ -238,11 +238,15 @@ def update_dispatch_plan(db: Session, plan_id: int, payload: DispatchPlanUpdate)
         unit = db.get(Unit, target_unit_id)
         if unit is None or not unit.is_active:
             raise AppError(422, "Select an active unit")
+    recalculate_priority = "priority_override" in changes or "priority" in changes or (new_start, new_end) != (plan.planned_date, plan.planned_end_date)
+    override = changes.pop("priority_override", None)
+    changes.pop("priority", None)
     for field, value in changes.items():
         setattr(plan, field, value)
     if plan.po_line_id is None and plan.unit_id is None:
         raise AppError(422, "A dispatch plan requires a unit")
-    plan.priority = priority_for_range(plan.planned_date, plan.planned_end_date)
+    if recalculate_priority:
+        plan.priority = override or priority_for_range(plan.planned_date, plan.planned_end_date)
     plan.status = PlanStatus.DONE if plan.fulfilled_quantity >= plan.quantity else (PlanStatus.PARTIAL if plan.fulfilled_quantity > 0 else PlanStatus.PLANNED)
     db.commit()
     return get_dispatch_plan(db, plan.id)
@@ -507,7 +511,7 @@ def list_gantt_plans(db: Session, *, date_from: date, date_to: date,
 
 def create_plan_batch(db: Session, payload: DispatchPlanCreateBatch) -> list[DispatchPlanOut]:
     try:
-        result = [create_dispatch_plan(db, line.model_copy(update={"priority": None}), commit=False) for line in payload.lines]
+        result = [create_dispatch_plan(db, line, commit=False) for line in payload.lines]
         db.commit()
         return result
     except Exception:

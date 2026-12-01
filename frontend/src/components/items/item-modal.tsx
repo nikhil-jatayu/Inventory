@@ -78,7 +78,7 @@ export function ItemModal({ open, item, families, onClose, onSaved }: ItemModalP
     <Modal
       open={open}
       onClose={onClose}
-      title={item ? "Edit item" : "New item"}
+      title={item ? "Edit item" : "Add Item"}
       description={item ? "Update item details and stock levels." : "Add a new item to the master list."}
       size="lg"
       footer={

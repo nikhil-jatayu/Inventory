@@ -17,6 +17,7 @@ class DispatchPlanCreate(APIModel):
     planned_end_date: date | None = None
     quantity: Decimal = Field(gt=0, le=Decimal("9999999999"))
     priority: Priority | None = None
+    priority_override: Priority | None = None
 
     @model_validator(mode="after")
     def validate_date_range(self) -> "DispatchPlanCreate":
@@ -32,6 +33,7 @@ class DispatchPlanUpdate(APIModel):
     planned_end_date: date | None = None
     quantity: Decimal | None = Field(default=None, gt=0, le=Decimal("9999999999"))
     priority: Priority | None = None
+    priority_override: Priority | None = None
 
 
 class DispatchPlanOut(APIModel):

@@ -1,4 +1,5 @@
 "use client";
+import { ReportChart, PrintReport } from "@/components/workflows/report-chart";
 
 import { useEffect, useState } from "react";
 import { Eye, Plus, Search, SlidersHorizontal } from "lucide-react";
@@ -124,7 +125,7 @@ export default function PurchaseOrdersPage() {
           writable && (
             <Button onClick={openCreate}>
               <Plus className="h-4 w-4" />
-              New purchase order
+              Add PO
             </Button>
           )
         }
@@ -186,6 +187,7 @@ export default function PurchaseOrdersPage() {
         </div>
       </section>
 
+      <ReportChart title="Ordered quantity by status · current page" rows={(data?.items ?? []).map(po => ({ label: STATUS_LABELS[po.status], value: po.total_quantity }))} />
       <TableShell
         footer={
           data && data.total > 0 ? (
@@ -274,6 +276,7 @@ export default function PurchaseOrdersPage() {
           </tbody>
         </table>
       </TableShell>
+      <PrintReport />
 
       {detailId !== null && (
         <PurchaseOrderDetailModal

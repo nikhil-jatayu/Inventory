@@ -5,8 +5,10 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import require_roles
 from app.core.database import get_db
+from app.services.delete_record import delete_record
+from app.core.errors import AppError
 from app.models import Role, User
-from app.schemas.common import Page
+from app.schemas.common import Message, Page
 from app.schemas.users import UserCreate, UserListItem, UserUpdate
 from app.services import users as user_service
 
@@ -42,3 +44,11 @@ def update_user(
     db: Annotated[Session, Depends(get_db)],
 ) -> UserListItem:
     return UserListItem.model_validate(user_service.update_user(db, actor, user_id, payload))
+
+
+@router.delete("/{user_id}", response_model=Message)
+def delete_user(user_id: int, actor: AdminUser, db: Annotated[Session, Depends(get_db)]) -> Message:
+    if user_id == actor.id:
+        raise AppError(422, "You cannot delete your own account")
+    user = delete_record(db, User, user_id, "User")
+    return Message(message=f"{user.username} deleted")

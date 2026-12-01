@@ -5,7 +5,9 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_roles
 from app.core.database import get_db
-from app.models import Role, User
+from app.services.delete_record import delete_record
+from app.models import Role, Unit, User
+from app.schemas.common import Message
 from app.schemas.units import UnitCreate, UnitOut, UnitUpdate
 from app.services import units as unit_service
 
@@ -32,3 +34,9 @@ def update_unit(
     unit_id: int, payload: UnitUpdate, _: Writer, db: Annotated[Session, Depends(get_db)]
 ) -> UnitOut:
     return unit_service.update_unit(db, unit_id, payload)
+
+
+@router.delete("/{unit_id}", response_model=Message)
+def delete_unit(unit_id: int, _: Writer, db: Annotated[Session, Depends(get_db)]) -> Message:
+    unit = delete_record(db, Unit, unit_id, "Location")
+    return Message(message=f"{unit.name} deleted")

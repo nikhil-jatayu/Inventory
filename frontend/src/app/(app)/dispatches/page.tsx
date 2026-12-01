@@ -167,7 +167,7 @@ export default function DispatchesPage() {
           writable && (
             <Button onClick={() => setModalOpen(true)}>
               <Truck className="h-4 w-4" />
-              Record dispatch
+              Add Sale
             </Button>
           )
         }
