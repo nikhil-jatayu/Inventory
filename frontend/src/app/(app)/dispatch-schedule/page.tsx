@@ -116,7 +116,12 @@ function DispatchScheduleForm({
 
   return (
     <form onSubmit={submit} className="space-y-4">
-      <UnitPicker units={units.data ?? []} value={unit} disabled={saving} onChange={setUnit} />
+      <UnitPicker
+        units={units.data ?? []}
+        value={unit}
+        disabled={saving}
+        onChange={id => setUnit(selected => selected === id ? "" : id)}
+      />
       {(units.error || settings.error) && <Alert tone="error">{units.error || settings.error}</Alert>}
       {(error || itemsQuery.error) && (
         <Alert tone="error">{error || itemsQuery.error}</Alert>

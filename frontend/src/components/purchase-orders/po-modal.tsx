@@ -8,6 +8,7 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
+import { UnitPicker } from "@/components/workflows/unit-picker";
 import { api } from "@/lib/api";
 import { useApiQuery } from "@/lib/hooks";
 import type { PurchaseOrder, Unit } from "@/lib/types";
@@ -166,7 +167,18 @@ export function PurchaseOrderModal({ open, po, onClose, onSaved }: PurchaseOrder
           </Field>
         </div>
 
-        <Field label="Units / Locations (optional)"><div className="flex flex-wrap gap-3 rounded-lg border border-slate-200 p-3">{units.map(unit=><label key={unit.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={unitIds.includes(String(unit.id))} disabled={saving} onChange={e=>setUnitIds(old=>e.target.checked?[...old,String(unit.id)]:old.filter(id=>id!==String(unit.id)))}/>{unit.name}</label>)}</div></Field>
+        {unitsQuery.loading ? (
+          <p role="status" className="text-sm text-slate-500">Loading locations…</p>
+        ) : !unitsQuery.error && (
+          <UnitPicker
+            multiple
+            label="Units / Locations (optional)"
+            units={units}
+            value={unitIds}
+            onChange={setUnitIds}
+            disabled={saving}
+          />
+        )}
         {unitsQuery.error && <Alert tone="error">{unitsQuery.error}</Alert>}
 
         <ItemLines lines={lines} onChange={setLines} blank={blankLine} disabled={saving}/>
