@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { ItemEntry } from "./item-entry";
 import { UnitPicker } from "@/components/workflows/unit-picker";
 import { Plus, Trash2 } from "lucide-react";
 
@@ -24,8 +25,6 @@ type Option = {
   item_name: string;
   project: string;
   outstanding_quantity: number;
-  planned_date?: string;
-  planned_end_date?: string;
   dispatch_date?: string;
   invoice_number?: string;
 };
@@ -38,34 +37,34 @@ const TITLES = {
 };
 const DESCRIPTIONS = {
   receipt:
-    "Receive quantities against existing purchase plans. Accepted pieces increase inventory.",
+    "Received quantities increase inventory.",
   "purchase-rejection":
-    "Cancel all or part of outstanding purchase plans. This does not change stock.",
+    "Record rejected quantities without changing stock.",
   "unit-rejection":
     "Record rejected pieces against actual deliveries. Net sales decrease; stock does not change.",
 };
 
-export function LinkedEntryForm({
-  mode,
-  onClose,
-  onSaved,
-  initialPlanId,
-  submitLabel,
-}: {
+type EntryProps = {
   mode: Mode;
   onClose?: () => void;
   onSaved: (message: string) => void;
   initialPlanId?: number;
   submitLabel?: string;
-}) {
-  const isUnit = mode === "unit-rejection";
-  const isReceipt = mode === "receipt";
+};
+
+export function LinkedEntryForm(props: EntryProps) {
+  return props.mode === "unit-rejection"
+    ? <UnitRejectionForm {...props} />
+    : <ItemEntry {...props} mode={props.mode} />;
+}
+
+function UnitRejectionForm({ onSaved, onClose, submitLabel }: EntryProps) {
   const [unit, setUnit] = useState("");
   const [rgp, setRgp] = useState("");
-  const items = useActiveItems(mode !== "purchase-rejection");
-  const defaultRows: Draft[] = mode === "purchase-rejection"
-    ? [{ key: 0, reference: initialPlanId ? String(initialPlanId) : "", quantity: "" }]
-    : (items.data ?? []).map(item => ({ key: -item.id, item, reference: "", quantity: "" }));
+  const items = useActiveItems();
+  const defaultRows: Draft[] = (items.data ?? []).map(item => ({
+    key: -item.id, item, reference: "", quantity: "",
+  }));
   const [draft, setDraft] = useState<Draft[] | null>(null);
   const rows = draft ?? defaultRows;
   const setRows = (updateRows: (rows: Draft[]) => Draft[]) =>
@@ -74,25 +73,18 @@ export function LinkedEntryForm({
   const [search, setSearch] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const settings = useApiQuery<{ today: string }>(isUnit ? null : "/planning/settings");
-  const entryDate = isUnit ? todayISO() : settings.data?.today;
-  const units = useApiQuery<Unit[]>(isUnit ? "/units" : null);
+  const entryDate = todayISO();
+  const units = useApiQuery<Unit[]>("/units");
   const query = useApiQuery<Option[]>(
-    isUnit
-      ? unit
-        ? `/rejections/eligible-dispatches${qs({ unit_id: unit })}`
-        : null
-      : "/purchase-plans",
+    unit ? '/rejections/eligible-dispatches' + qs({ unit_id: unit }) : null,
   );
   const activeIds = new Set(items.data?.map(item => item.id));
   const options = (query.data ?? []).filter(option => option.outstanding_quantity > 0
-    && (mode === "purchase-rejection" || activeIds.has(option.item_id)));
+    && activeIds.has(option.item_id));
   const byId = new Map(options.map((option) => [String(option.id), option]));
   const optionLabel = (option: Option) =>
     `${option.item_name} · ${option.project} | ${
-      isUnit
-        ? `${option.invoice_number} / #${option.id} · ${formatDate(option.dispatch_date!)}`
-        : `Plan #${option.id} · ${formatDate(option.planned_date!)}`
+      `${option.invoice_number} / #${option.id} · ${formatDate(option.dispatch_date!)}`
     } | Remaining ${formatQuantity(option.outstanding_quantity)}`;
 
   function update(key: number, change: Partial<Draft>) {
@@ -105,8 +97,8 @@ export function LinkedEntryForm({
     event.preventDefault();
     setError("");
     if (!entryDate) return setError("Wait for the entry date to load.");
-    if (isUnit && !unit) return setError("Select a unit.");
-    if (!isReceipt && !/^[A-Z0-9/-]{1,80}$/i.test(rgp.trim()))
+    if (!unit) return setError("Select a unit.");
+    if (!/^[A-Z0-9/-]{1,80}$/i.test(rgp.trim()))
       return setError("Enter an RGP number using letters, digits, hyphens or slashes.");
     const entered = rows.filter(row => row.quantity.trim());
     if (entered.length > 100) return setError("Enter at most 100 items per submission.");
@@ -114,7 +106,7 @@ export function LinkedEntryForm({
     if (entered.some((row) => !byId.has(row.reference)))
       return setError("Select an eligible reference for every item.");
     if (new Set(entered.map((row) => row.reference)).size !== entered.length)
-      return setError("Each dispatch or purchase plan can appear only once per entry.");
+      return setError("Each dispatch can appear only once per entry.");
     if (
       entered.some(
         (row) =>
@@ -129,34 +121,15 @@ export function LinkedEntryForm({
     const lines = entered.map((row) => ({
       item_id: byId.get(row.reference)!.item_id,
       quantity: Number(row.quantity),
-      ...(isUnit
-        ? { dispatch_id: Number(row.reference) }
-        : { plan_id: Number(row.reference) }),
+      dispatch_id: Number(row.reference),
     }));
     setSaving(true);
     try {
-      if (isReceipt) {
-        const purchase = await api<{ id: number }>("/purchases", {
-          method: "POST",
-          body: { purchase_date: entryDate, lines },
-        });
-        onSaved(`PURCHASE-${purchase.id} recorded and inventory updated.`);
-        return;
-      }
-      await api(isUnit ? "/rejections/batch" : "/purchase-rejections/batch", {
+      await api("/rejections/batch", {
         method: "POST",
-        body: {
-          rgp_number: rgp.trim(),
-          rejection_date: entryDate,
-          ...(isUnit ? { unit_id: Number(unit) } : {}),
-          lines,
-        },
+        body: { rgp_number: rgp.trim(), rejection_date: entryDate, unit_id: Number(unit), lines },
       });
-      onSaved(
-        isUnit
-          ? "Unit rejection recorded and net sales updated."
-          : "Purchase cancellation recorded and outstanding balance updated.",
-      );
+      onSaved("Unit rejection recorded and net sales updated.");
     } catch (caught) {
       setError(
         caught instanceof Error
@@ -174,46 +147,38 @@ export function LinkedEntryForm({
     <form id="linked-entry" onSubmit={submit} className="space-y-4">
       {items.error && <Alert tone="error">{items.error}</Alert>}
       {items.loading && <p role="status">Loading items…</p>}
-      {(error || settings.error || query.error || units.error) && (
-        <Alert tone="error">{error || settings.error || query.error || units.error}</Alert>
+      {(error || query.error || units.error) && (
+        <Alert tone="error">{error || query.error || units.error}</Alert>
       )}
       <div className="grid gap-3 sm:grid-cols-2">
-        {isReceipt ? (
-          <Field label="Sr. No. (automatic)">
-            <Input value="Generated on save" disabled />
-          </Field>
-        ) : (
-          <Field label="RGP No." required>
-            <Input
-              required
-              value={rgp}
-              maxLength={80}
-              onChange={(event) => setRgp(event.target.value.toUpperCase())}
-              disabled={saving}
-            />
-          </Field>
-        )}
+        <Field label="RGP No." required>
+          <Input
+            required
+            value={rgp}
+            maxLength={80}
+            onChange={(event) => setRgp(event.target.value.toUpperCase())}
+            disabled={saving}
+          />
+        </Field>
         <Field label="Date (automatic)">
           <Input type="date" value={entryDate ?? ""} readOnly disabled />
         </Field>
-        {isUnit && (
-          <UnitPicker units={units.data ?? []} value={unit} disabled={saving} onChange={value => {
-            if (value === unit) return;
-            setUnit(value);
-            setDraft(null);
-            setNextKey(1);
-          }} />
-        )}
+        <UnitPicker units={units.data ?? []} value={unit} disabled={saving} onChange={value => {
+          if (value === unit) return;
+          setUnit(value);
+          setDraft(null);
+          setNextKey(1);
+        }} />
       </div>
       <Field label="Find item or reference">
         <Input
           value={search}
           onChange={(event) => setSearch(event.target.value)}
-          placeholder="Item, project, plan or invoice number"
+          placeholder="Item, project or invoice number"
           disabled={saving}
         />
       </Field>
-      {isUnit && !unit ? (
+      {!unit ? (
         <p className="text-sm text-slate-500">
           Select a unit to see its eligible dispatches.
         </p>
@@ -221,7 +186,7 @@ export function LinkedEntryForm({
         <p className="text-sm text-slate-500">Loading eligible records…</p>
       ) : options.length === 0 ? (
         <Alert tone="info">
-          No eligible {isUnit ? "dispatches" : "purchase plans"} with an outstanding
+          No eligible dispatches with an outstanding
           quantity.
         </Alert>
       ) : null}
@@ -231,7 +196,7 @@ export function LinkedEntryForm({
             <tr>
               {[
                 "Sr. No.",
-                isUnit ? "Item / Actual dispatch" : "Item / Purchase plan",
+                "Item / Actual dispatch",
                 "Remaining",
                 "Quantity",
                 "",
@@ -284,7 +249,7 @@ export function LinkedEntryForm({
                     {option && (
                       <p className="mt-1 text-xs text-slate-500">
                         {option.item_name} · {option.project} ·{" "}
-                        {isUnit ? option.invoice_number : `Plan #${option.id}`}
+                        {option.invoice_number}
                       </p>
                     )}
                   </td>
@@ -358,7 +323,7 @@ export function LinkedEntryForm({
           </Button>
         )}
         <Button type="submit" loading={saving} disabled={blocked}>
-          {submitLabel ?? (isReceipt ? "Save purchase" : "Save rejection")}
+          {submitLabel ?? "Save rejection"}
         </Button>
       </div>
     </form>

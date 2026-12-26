@@ -101,24 +101,23 @@ def record_dispatch(db: Session, payload: DispatchCreate, *, commit: bool = True
         if referenced_po is None:
             raise AppError(422, "The PO reference must exist in the Purchase Orders bookkeeping list")
 
-    plan = db.scalar(
-        select(DispatchPlan)
-        .where(DispatchPlan.id == payload.plan_id)
-        .with_for_update()
-    )
-    if plan is None:
-        raise AppError(404, "Dispatch plan not found")
-    if plan.status == PlanStatus.DONE:
-        raise AppError(422, "This dispatch plan is already complete")
+    plan = None
+    if payload.plan_id is not None:
+        plan = db.scalar(select(DispatchPlan).where(DispatchPlan.id == payload.plan_id).with_for_update())
+        if plan is None:
+            raise AppError(404, "Dispatch plan not found")
+        if plan.status == PlanStatus.DONE:
+            raise AppError(422, "This dispatch plan is already complete")
 
-    item = db.scalar(select(Item).where(Item.id == plan.item_id).with_for_update())
+    item_id = plan.item_id if plan else payload.item_id
+    item = db.scalar(select(Item).where(Item.id == item_id).with_for_update())
     if item is None:
         raise AppError(404, "Item on dispatch plan not found")
     if not item.is_active:
         raise AppError(422, f"{item.name} is inactive and cannot be dispatched")
 
-    outstanding = plan.quantity - plan.fulfilled_quantity
-    if payload.quantity > outstanding:
+    outstanding = plan.quantity - plan.fulfilled_quantity if plan else None
+    if outstanding is not None and payload.quantity > outstanding:
         raise AppError(
             422,
             f"Dispatch quantity exceeds the plan's outstanding quantity. Remaining: {format_quantity(outstanding)}",
@@ -127,7 +126,7 @@ def record_dispatch(db: Session, payload: DispatchCreate, *, commit: bool = True
     # For plans created under the old PO-driven workflow, retain their original
     # PO relation for history; all new plans have no PO line.
     legacy_po = None
-    if plan.po_line_id is not None:
+    if plan and plan.po_line_id is not None:
         legacy_line = db.get(POLine, plan.po_line_id)
         legacy_po = db.get(PurchaseOrder, legacy_line.po_id) if legacy_line else None
         if legacy_po is not None and legacy_po.status == POStatus.CANCELLED:
@@ -135,9 +134,9 @@ def record_dispatch(db: Session, payload: DispatchCreate, *, commit: bool = True
 
     if legacy_po is not None and invoice_number is not None and legacy_po.po_number != payload.po_number:
         raise AppError(422, "Legacy plan PO must match the invoice reference")
-    if plan.unit_id is not None and payload.unit_id is not None and payload.unit_id != plan.unit_id:
+    if plan and plan.unit_id is not None and payload.unit_id is not None and payload.unit_id != plan.unit_id:
         raise AppError(422, "The actual dispatch unit must match the unit on the dispatch plan")
-    unit = _ensure_unit(db, payload.unit_id, fallback_unit_id=plan.unit_id)
+    unit = _ensure_unit(db, payload.unit_id, fallback_unit_id=plan.unit_id if plan else None)
     if unit is None:
         raise AppError(422, "Select a dispatch unit")
 
@@ -146,8 +145,8 @@ def record_dispatch(db: Session, payload: DispatchCreate, *, commit: bool = True
         raise AppError(422, f"Only {format_quantity(available)} units are available in stock")
 
     dispatch = Dispatch(
-        po_line_id=plan.po_line_id,
-        plan_id=plan.id,
+        po_line_id=plan.po_line_id if plan else None,
+        plan_id=plan.id if plan else None,
         unit_id=unit.id,
         item_id=item.id,
         dispatch_date=payload.dispatch_date,
@@ -157,19 +156,16 @@ def record_dispatch(db: Session, payload: DispatchCreate, *, commit: bool = True
     db.add(dispatch)
     db.flush()
 
-    plan.fulfilled_quantity += payload.quantity
-    plan.status = (
-        PlanStatus.DONE
-        if plan.fulfilled_quantity >= plan.quantity
-        else PlanStatus.PARTIAL
-    )
+    if plan:
+        plan.fulfilled_quantity += payload.quantity
+        plan.status = PlanStatus.DONE if plan.fulfilled_quantity >= plan.quantity else PlanStatus.PARTIAL
 
     db.add(StockTransaction(
         item_id=item.id,
         type=StockTxnType.DISPATCH,
         quantity=-payload.quantity,
         date=payload.dispatch_date,
-        ref=legacy_po.po_number if legacy_po else (referenced_po.po_number if referenced_po else f"PLAN-{plan.id}"),
+        ref=legacy_po.po_number if legacy_po else (referenced_po.po_number if referenced_po else (f"PLAN-{plan.id}" if plan else invoice_number)),
         remarks=payload.remarks,
     ))
     _create_sales_record(
@@ -410,21 +406,33 @@ __all__ = ["get_dispatch_report", "list_dispatches", "list_sales", "record_dispa
 
 def record_dispatch_batch(db: Session, payload: DispatchBatchCreate) -> list[DispatchOut]:
     try:
-        # Acquire plan and item locks consistently before processing any line.
-        ids = sorted(line.plan_id for line in payload.lines)
-        plans = db.scalars(select(DispatchPlan).where(DispatchPlan.id.in_(ids)).order_by(DispatchPlan.id).with_for_update()).all()
+        if payload.dispatch_date > date.today():
+            raise AppError(422, "Sale date cannot be in the future")
+        # One invoice spans many sales rows. Serialize competing submissions of the same number.
+        if db.get_bind().dialect.name == "postgresql":
+            db.execute(select(func.pg_advisory_xact_lock(func.hashtext(payload.invoice_number))))
+        if db.scalar(select(SalesRecord.id).where(SalesRecord.invoice_number == payload.invoice_number).limit(1)):
+            raise AppError(409, "Invoice number already exists")
+
+        ids = [line.plan_id for line in payload.lines if line.plan_id is not None]
+        plans = {p.id: p for p in db.scalars(
+            select(DispatchPlan).where(DispatchPlan.id.in_(ids)).order_by(DispatchPlan.id).with_for_update()
+        )}
         if len(plans) != len(ids):
             raise AppError(404, "One or more dispatch plans no longer exist")
-        db.scalars(select(Item).where(Item.id.in_({p.item_id for p in plans})).order_by(Item.id).with_for_update()).all()
-        if any(p.po_line_id is not None for p in plans):
-            raise AppError(422, "Legacy PO-linked plans must use the original single dispatch workflow")
+        item_ids = {line.item_id for line in payload.lines}
+        db.scalars(select(Item).where(Item.id.in_(item_ids)).order_by(Item.id).with_for_update()).all()
         result = []
-        invoice = None
-        today = date.today()
         for line in payload.lines:
-            row = record_dispatch(db, DispatchCreate(plan_id=line.plan_id, quantity=line.quantity, unit_id=payload.unit_id, po_number=payload.po_number, dispatch_date=today, remarks=payload.remarks), commit=False, invoice_number=invoice)
-            invoice = row.invoice_number
-            result.append(row)
+            plan = plans.get(line.plan_id)
+            if plan and plan.item_id != line.item_id:
+                raise AppError(422, "Dispatch plan does not match the item")
+            dispatch = DispatchCreate(
+                plan_id=line.plan_id, item_id=line.item_id, quantity=line.quantity,
+                unit_id=payload.unit_id, po_number=payload.po_number,
+                dispatch_date=payload.dispatch_date, remarks=payload.remarks,
+            )
+            result.append(record_dispatch(db, dispatch, commit=False, invoice_number=payload.invoice_number))
         db.commit()
         return result
     except Exception:

@@ -76,18 +76,18 @@ def build_report(db, *, kind, date_from, date_to, project=None, family=None, ite
         sections.append(section('Purchase plan balances',['Plan','Item','Project','Start','End','Planned','Received to date','Cancelled to date','Outstanding'],rows))
         receipts=db.execute(select(PurchaseLine,Purchase).join(Purchase,Purchase.id==PurchaseLine.purchase_id).where(PurchaseLine.item_id.in_(ids),Purchase.purchase_date>=date_from,Purchase.purchase_date<=date_to).order_by(Purchase.purchase_date,PurchaseLine.id)).all()
         metric('Receipts in period',sum((l.quantity for l,p in receipts),ZERO));metric('Unallocated receipts in period',sum((l.quantity for l,p in receipts if l.plan_id is None),ZERO))
-        sections.append(section('Purchase receipts',['Receipt','Date','Plan','Item','Project','Quantity','Link status'],[[f'PURCHASE-{p.id}',p.purchase_date,l.plan_id,name(l.item_id),proj(l.item_id),l.quantity,'Linked' if l.plan_id else 'Legacy unlinked'] for l,p in receipts]))
+        sections.append(section('Purchase receipts',['Receipt','Date','Plan','Item','Project','Quantity','Link status'],[[p.serial_number or f'PURCHASE-{p.id}',p.purchase_date,l.plan_id,name(l.item_id),proj(l.item_id),l.quantity,'Linked' if l.plan_id else 'Unlinked'] for l,p in receipts]))
     if kind in {'management','unit-rejections','sales'}:
         rej=records(Rejection,Rejection.rejection_date,Rejection.unit_id)
         metric('Unit rejections recorded in period',sum((r.quantity for r in rej),ZERO));metric('Unallocated unit rejections in period',sum((r.quantity for r in rej if r.dispatch_id is None),ZERO))
-        sections.append(section('Unit rejection register',['RGP','Date','Unit','Item','Project','Dispatch','Quantity','Link status'],[[r.rgp_number,r.rejection_date,unit(r.unit_id),name(r.item_id),proj(r.item_id),r.dispatch_id,r.quantity,'Linked' if r.dispatch_id else 'Legacy unlinked'] for r in rej]))
+        sections.append(section('Unit rejection register',['RGP','Date','Unit','Item','Project','Dispatch','Quantity','Link status'],[[r.rgp_number,r.rejection_date,unit(r.unit_id),name(r.item_id),proj(r.item_id),r.dispatch_id,r.quantity,'Linked' if r.dispatch_id else 'Unlinked'] for r in rej]))
         totals=defaultdict(lambda:ZERO)
         for r in rej: totals[unit(r.unit_id)]+=r.quantity
         sections.append(section('Rejections by unit',['Unit','Rejected quantity'],[[u,q] for u,q in sorted(totals.items())]))
     if kind in {'management','purchase-rejections','purchase'}:
         pr=records(PurchaseRejection,PurchaseRejection.rejection_date)
         metric('Purchase rejections recorded in period',sum((r.quantity for r in pr),ZERO));metric('Unallocated purchase rejections in period',sum((r.quantity for r in pr if r.plan_id is None),ZERO))
-        sections.append(section('Purchase rejection register',['RGP','Date','Item','Project','Plan','Quantity','Link status'],[[r.rgp_number,r.rejection_date,name(r.item_id),proj(r.item_id),r.plan_id,r.quantity,'Linked' if r.plan_id else 'Legacy unlinked'] for r in pr]))
+        sections.append(section('Purchase rejection register',['RGP','Date','Item','Project','Plan','Quantity','Link status'],[[r.rgp_number,r.rejection_date,name(r.item_id),proj(r.item_id),r.plan_id,r.quantity,'Linked' if r.plan_id else 'Unlinked'] for r in pr]))
     if kind=='ledger':
         tx=records(StockTransaction,StockTransaction.date)
         opening=dict(db.execute(select(StockTransaction.item_id,func.sum(StockTransaction.quantity)).where(StockTransaction.item_id.in_(ids),StockTransaction.date<date_from).group_by(StockTransaction.item_id)).all())

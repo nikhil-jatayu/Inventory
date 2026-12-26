@@ -16,14 +16,20 @@ def _clean_rgp(value: str) -> str:
 
 
 class PurchaseLineInput(APIModel):
-    plan_id: int = Field(gt=0)
+    plan_id: int | None = Field(default=None, gt=0)
     item_id: int
     quantity: Decimal = Field(gt=0, le=Decimal("9999999999"), decimal_places=2)
 
 
 class PurchaseCreate(APIModel):
-    purchase_date: date = Field(default_factory=date.today)
+    serial_number: str = Field(min_length=1, max_length=80)
+    purchase_date: date
     lines: list[PurchaseLineInput] = Field(min_length=1, max_length=100)
+
+    @field_validator("serial_number", mode="before")
+    @classmethod
+    def clean_serial(cls, value):
+        return value.strip() if isinstance(value, str) else value
 
 
 class PurchaseLineOut(APIModel):
@@ -37,6 +43,7 @@ class PurchaseLineOut(APIModel):
 
 
 class PurchaseOut(APIModel):
+    serial_number: str | None = None
     id: int
     purchase_date: date
     recorded_by: int
@@ -103,7 +110,7 @@ class PurchaseRejectionCreate(APIModel):
 
 class PurchaseRejectionBatchCreate(APIModel):
     rgp_number: str = Field(min_length=1, max_length=80)
-    rejection_date: date = Field(default_factory=date.today)
+    rejection_date: date
     lines: list[PurchaseLineInput] = Field(min_length=1, max_length=100)
 
     @field_validator("rgp_number")

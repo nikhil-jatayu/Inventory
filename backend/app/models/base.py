@@ -211,6 +211,7 @@ class Rejection(Base):
 
 class Purchase(Base):
     __tablename__ = "purchases"
+    serial_number: Mapped[str | None] = mapped_column(String(80), unique=True, index=True)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     purchase_date: Mapped[date] = mapped_column(Date, index=True)

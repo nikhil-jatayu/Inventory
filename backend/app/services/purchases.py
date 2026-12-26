@@ -2,6 +2,7 @@ from datetime import date
 from decimal import Decimal
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from uuid import uuid4
 from app.services.balances import purchase_balances
 from sqlalchemy.orm import Session
@@ -38,11 +39,17 @@ def _active_unit(db: Session, unit_id: int | None) -> Unit | None:
 
 
 def _lock_plans(db, lines):
-    ids = [line.plan_id for line in lines]
-    if None in ids or len(set(ids)) != len(ids):
+    ids = [line.plan_id for line in lines if line.plan_id is not None]
+    direct = [line.item_id for line in lines if line.plan_id is None]
+    if len(set(direct)) != len(direct) or set(direct).intersection(line.item_id for line in lines if line.plan_id is not None):
+        raise AppError(422, "Enter unplanned items only once")
+    if len(set(ids)) != len(ids):
         raise AppError(422, "Select a different purchase plan for each row")
     plans = {p.id: p for p in db.scalars(select(PurchasePlan).where(PurchasePlan.id.in_(ids)).order_by(PurchasePlan.id).with_for_update().execution_options(populate_existing=True)).all()}
     for line in lines:
+        if line.plan_id is None:
+            _active_item(db, line.item_id)
+            continue
         plan = plans.get(line.plan_id)
         if plan is None or plan.item_id != line.item_id:
             raise AppError(422, "Purchase plan does not match the item")
@@ -59,13 +66,17 @@ def create_purchase(db: Session, payload: PurchaseCreate, *, recorded_by: User) 
             raise AppError(422, "All received items must be active")
         if payload.purchase_date > date.today():
             raise AppError(422, "Purchase date cannot be in the future")
-        purchase = Purchase(purchase_date=payload.purchase_date, recorded_by=recorded_by.id)
+        purchase = Purchase(serial_number=payload.serial_number, purchase_date=payload.purchase_date, recorded_by=recorded_by.id)
         db.add(purchase)
-        db.flush()
+        try:
+            db.flush()
+        except IntegrityError as exc:
+            raise AppError(409, "Purchase serial number already exists") from exc
         for line in payload.lines:
             db.add(PurchaseLine(purchase_id=purchase.id, plan_id=line.plan_id, item_id=line.item_id, quantity=line.quantity))
             db.add(StockTransaction(item_id=line.item_id, type=StockTxnType.RECEIPT, quantity=line.quantity,
-                date=payload.purchase_date, ref=f"PURCHASE-{purchase.id}", remarks=f"Receipt against purchase plan #{line.plan_id}"))
+                date=payload.purchase_date, ref=purchase.serial_number,
+                remarks=f"Receipt against purchase plan #{line.plan_id}" if line.plan_id else "Unplanned receipt"))
         db.flush()
         result = get_purchase(db, purchase.id)
         db.commit()
@@ -81,7 +92,7 @@ def _purchase_out(db: Session, purchase: Purchase) -> PurchaseOut:
         .where(PurchaseLine.purchase_id == purchase.id).order_by(PurchaseLine.id)
     ).all()
     return PurchaseOut(
-        id=purchase.id, purchase_date=purchase.purchase_date,
+        id=purchase.id, serial_number=purchase.serial_number, purchase_date=purchase.purchase_date,
         recorded_by=purchase.recorded_by, created_at=purchase.created_at,
         lines=[PurchaseLineOut(
             id=line.id, plan_id=line.plan_id, item_id=item.id, item_name=item.name, project=item.project,

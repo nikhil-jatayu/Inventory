@@ -7,6 +7,7 @@ from app.schemas.common import APIModel, Quantity
 
 
 class ActiveItem(APIModel):
+    current_inventory: Quantity | None = None
     id: int
     name: str
     project: str

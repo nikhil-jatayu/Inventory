@@ -30,8 +30,8 @@ class BusinessTests(unittest.TestCase):
     def count(self,m):return self.db.scalar(select(func.count()).select_from(m))
     def stock(self,i):return dispatches._available_stock(self.db,i)
     def pp(self,i=1,q=100):return purchases.create_purchase_plan(self.db,PurchasePlanCreate(item_id=i,quantity=q,planned_date=self.today,planned_end_date=self.today+timedelta(days=4)),recorded_by=self.user)
-    def receive(self,lines):return purchases.create_purchase(self.db,PurchaseCreate(lines=lines),recorded_by=self.user)
-    def cancel(self,lines):return purchases.create_purchase_rejection_batch(self.db,PurchaseRejectionBatchCreate(rgp_number='PR/TEST',lines=lines),recorded_by=self.user)
+    def receive(self,lines):return purchases.create_purchase(self.db,PurchaseCreate(serial_number=f"P-{self.count(PurchaseLine)}", purchase_date=self.today, lines=lines),recorded_by=self.user)
+    def cancel(self,lines):return purchases.create_purchase_rejection_batch(self.db,PurchaseRejectionBatchCreate(rejection_date=self.today, rgp_number='PR/TEST',lines=lines),recorded_by=self.user)
     def delivery(self,i=1,u=1,q=60,d=None):
         d=d or self.today
         p=planning.create_dispatch_plan(self.db,DispatchPlanCreate(item_id=i,unit_id=u,quantity=q,planned_date=d,planned_end_date=d))

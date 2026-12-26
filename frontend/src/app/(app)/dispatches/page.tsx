@@ -162,7 +162,7 @@ export default function DispatchesPage() {
     <div className="space-y-5">
       <PageHeader
         title="Actual Dispatch"
-        description="Record actual quantities against a selected dispatch plan. Each dispatch updates stock and creates a sales invoice automatically."
+        description="Enter the invoice number, date and quantities sold. Saving a sale reduces stock."
         actions={
           writable && (
             <Button onClick={() => setModalOpen(true)}>

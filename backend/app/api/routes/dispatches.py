@@ -52,6 +52,8 @@ def record_dispatch(
     _: Writer,
     db: Annotated[Session, Depends(get_db)],
 ) -> DispatchOut:
+    if payload.plan_id is None:
+        raise AppError(422, "Use the invoice entry form for unplanned sales")
     return dispatch_service.record_dispatch(db, payload)
 
 

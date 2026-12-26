@@ -1,13 +1,13 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_roles
 from app.core.database import get_db
 from app.services.delete_record import delete_record
-from app.models import Item, Role, User
+from app.models import Item, Role, User, StockTransaction
 from app.schemas.common import Message, Page
 from app.schemas.items import ActiveItem, ItemCreate, ItemFamilyList, ItemOut, ItemUpdate
 from app.services import items as item_service
@@ -44,13 +44,21 @@ def list_items(
 def list_active_items(
     _: Annotated[User, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
+    include_stock: bool = False,
 ) -> list[ActiveItem]:
+    query = select(Item.id, Item.name, Item.project, Item.family)
+    if include_stock:
+        stock = (select(StockTransaction.item_id, func.sum(StockTransaction.quantity).label("total"))
+                 .group_by(StockTransaction.item_id).subquery())
+        query = query.outerjoin(stock, stock.c.item_id == Item.id).add_columns(
+            func.coalesce(stock.c.total, 0).label("current_inventory")
+        )
     rows = db.execute(
-        select(Item.id, Item.name, Item.project, Item.family)
+        query
         .where(Item.is_active.is_(True))
         .order_by(Item.name, Item.project, Item.id)
     )
-    return [ActiveItem(id=row.id, name=row.name, project=row.project, family=row.family) for row in rows]
+    return [ActiveItem.model_validate(row) for row in rows]
 
 
 @router.get("/families", response_model=ItemFamilyList)

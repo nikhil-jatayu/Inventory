@@ -62,7 +62,7 @@ def populate(db):
         for item_index, qty in ((a,160+20*(j%4)),(b,120+15*(j%3))):
             plan=create_purchase_plan(db, PurchasePlanCreate(item_id=ids[item_index], quantity=qty+20, planned_date=d, planned_end_date=d+timedelta(days=4), remarks='DEMO receipt plan'),recorded_by=admin)
             receipt_lines.append({'item_id':ids[item_index], 'plan_id':plan.id, 'quantity':qty})
-        create_purchase(db,PurchaseCreate(purchase_date=d,lines=receipt_lines),recorded_by=admin)
+        create_purchase(db,PurchaseCreate(serial_number=f"DEMO-{j+1}",purchase_date=d,lines=receipt_lines),recorded_by=admin)
         if j < 3:
             create_purchase_rejection_batch(db,PurchaseRejectionBatchCreate(rgp_number=f'DEMO-PR/{j+1:03}',rejection_date=d,lines=[dict(line,quantity=10) for line in receipt_lines]),recorded_by=admin)
     for j in range(12):
