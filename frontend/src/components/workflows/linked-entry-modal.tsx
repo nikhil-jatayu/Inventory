@@ -74,6 +74,8 @@ export function LinkedEntryForm({
   const [search, setSearch] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const settings = useApiQuery<{ today: string }>(isUnit ? null : "/planning/settings");
+  const entryDate = isUnit ? todayISO() : settings.data?.today;
   const units = useApiQuery<Unit[]>(isUnit ? "/units" : null);
   const query = useApiQuery<Option[]>(
     isUnit
@@ -102,6 +104,7 @@ export function LinkedEntryForm({
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
+    if (!entryDate) return setError("Wait for the entry date to load.");
     if (isUnit && !unit) return setError("Select a unit.");
     if (!isReceipt && !/^[A-Z0-9/-]{1,80}$/i.test(rgp.trim()))
       return setError("Enter an RGP number using letters, digits, hyphens or slashes.");
@@ -132,27 +135,27 @@ export function LinkedEntryForm({
     }));
     setSaving(true);
     try {
-      if (isReceipt)
-        await api("/purchases", {
+      if (isReceipt) {
+        const purchase = await api<{ id: number }>("/purchases", {
           method: "POST",
-          body: { purchase_date: todayISO(), lines },
+          body: { purchase_date: entryDate, lines },
         });
-      else
-        await api(isUnit ? "/rejections/batch" : "/purchase-rejections/batch", {
-          method: "POST",
-          body: {
-            rgp_number: rgp.trim(),
-            rejection_date: todayISO(),
-            ...(isUnit ? { unit_id: Number(unit) } : {}),
-            lines,
-          },
-        });
+        onSaved(`PURCHASE-${purchase.id} recorded and inventory updated.`);
+        return;
+      }
+      await api(isUnit ? "/rejections/batch" : "/purchase-rejections/batch", {
+        method: "POST",
+        body: {
+          rgp_number: rgp.trim(),
+          rejection_date: entryDate,
+          ...(isUnit ? { unit_id: Number(unit) } : {}),
+          lines,
+        },
+      });
       onSaved(
-        isReceipt
-          ? "Purchase recorded and inventory updated."
-          : isUnit
-            ? "Unit rejection recorded and net sales updated."
-            : "Purchase cancellation recorded and outstanding balance updated.",
+        isUnit
+          ? "Unit rejection recorded and net sales updated."
+          : "Purchase cancellation recorded and outstanding balance updated.",
       );
     } catch (caught) {
       setError(
@@ -165,14 +168,14 @@ export function LinkedEntryForm({
     }
   }
 
-  const blocked = items.loading || Boolean(items.error) || query.loading || options.length === 0;
+  const blocked = !entryDate || items.loading || Boolean(items.error) || query.loading || options.length === 0;
 
   return (
     <form id="linked-entry" onSubmit={submit} className="space-y-4">
       {items.error && <Alert tone="error">{items.error}</Alert>}
       {items.loading && <p role="status">Loading items…</p>}
-      {(error || query.error || units.error) && (
-        <Alert tone="error">{error || query.error || units.error}</Alert>
+      {(error || settings.error || query.error || units.error) && (
+        <Alert tone="error">{error || settings.error || query.error || units.error}</Alert>
       )}
       <div className="grid gap-3 sm:grid-cols-2">
         {isReceipt ? (
@@ -191,7 +194,7 @@ export function LinkedEntryForm({
           </Field>
         )}
         <Field label="Date (automatic)">
-          <Input type="date" value={todayISO()} readOnly disabled />
+          <Input type="date" value={entryDate ?? ""} readOnly disabled />
         </Field>
         {isUnit && (
           <UnitPicker units={units.data ?? []} value={unit} disabled={saving} onChange={value => {
@@ -291,6 +294,7 @@ export function LinkedEntryForm({
                   <td className="w-28 p-2">
                     <Input
                       aria-label={`Quantity ${index + 1}`}
+                      autoComplete="off"
                       type="number"
                       min="0.01"
                       max={option?.outstanding_quantity}
